@@ -245,6 +245,9 @@
   .field-row.needs-date input{ border-color:var(--clay); background:var(--clay-soft); }
   .close-btn{ position:absolute; top:14px; right:18px; background:none; border:none; font-size:20px; cursor:pointer; color:var(--ink-soft); }
   .panel-body{ padding:6px 0; }
+  /* Add-receipt panel: header fixed, body scrolls */
+  #panel2 .panel-head{ flex:none; }
+  #panel2 .panel-body{ flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; }
   .item-row{ display:grid; grid-template-columns:1fr auto; align-items:center; padding:11px 22px; border-bottom:1px solid var(--line); gap:8px; }
   .item-row .name{ font-size:13.5px; }
   .item-row .cat{ font-size:10.5px; color:var(--ink-soft); margin-top:2px; }
