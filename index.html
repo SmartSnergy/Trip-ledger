@@ -1810,26 +1810,22 @@ document.getElementById("af-scan-btn").onclick=async()=>{
   if(mergedStore) document.getElementById("af-store").value=mergedStore;
   if(mergedDate) document.getElementById("af-date").value=mergedDate;
 
-  // Merge items across all photos with fuzzy dedup.
-  // Cross-photo only: same price + ≥70% shared meaningful words → same item.
+  // Merge items across all photos with fuzzy dedup + neighbor-aware block dedup.
+  // Phase 1: direct match — same price (or same line-total) + ≥70% shared words → dup.
+  // Phase 2: neighbor expansion — if item i is a confirmed dup, check items i±1 at ≥50%
+  //          so that whole overlapping photo sections are removed, not just individual hits.
   // Items from the SAME photo are never merged (they are distinct receipt entries).
   const STOP = new Set(["bio","organic","fresh","natural","premium","and","the","with","for","von","aus","der","die","das","ein","eine","mit","im","bar","riegel"]);
   const SYNS = {
-    // normalise compound fairtrade word
     "fairtrade":"fair",
-    // grated/shredded are the same preparation
     "gerieben":"shredded","grated":"shredded",
-    // Schoko Noisette → chocolate hazelnut (French/German product names)
     "schoko":"chocolate","schokolade":"chocolate","noisette":"hazelnut",
-    // word-order variations: mixed/mix, cooked/cook, sliced/slice etc. → base noun form
     "mixed":"mix","sliced":"slice","cooked":"cook","smoked":"smoke","dried":"dry","roasted":"roast","pickled":"pickle","frozen":"freeze",
-    // German herbs & veg
     "basilikum":"basil","topf":"pot",
     "tomate":"tomato","tomaten":"tomato",
     "erbse":"pea","erbsen":"pea","bohne":"bean","bohnen":"bean",
     "spinat":"spinach","salat":"salad","rucola":"rocket",
     "petersilie":"parsley","schnittlauch":"chive","lauch":"leek","mais":"corn",
-    // German meat & dairy — chicken maps to poultry so Geflügel/chicken/poultry all unify
     "gefluegel":"poultry","geflugel":"poultry","chicken":"poultry",
     "huhn":"poultry","huehnchen":"poultry","haehnchen":"poultry","hahnchen":"poultry",
     "rind":"beef","rindfleisch":"beef","schwein":"pork","schweinefleisch":"pork","lamm":"lamb",
@@ -1838,12 +1834,10 @@ document.getElementById("af-scan-btn").onclick=async()=>{
     "kase":"cheese","kaese":"cheese",
     "joghurt":"yogurt","yoghurt":"yogurt",
     "sahne":"cream","rahm":"cream","milch":"milk",
-    // German staples & fruit
     "brot":"bread","broetchen":"roll","brotchen":"roll",
     "mehl":"flour","zucker":"sugar","nudeln":"pasta","reis":"rice","oel":"oil","essig":"vinegar","salz":"salt",
     "pflaume":"plum","pflaumen":"plum","pfirsich":"peach","melone":"melon","ananas":"pineapple",
     "zitrone":"lemon","zitronen":"lemon","limette":"lime","limetten":"lime","honig":"honey","eier":"egg",
-    // existing German-English
     "cornichon":"gherkin",
     "zucchini":"courgette","courgette":"zucchini","aubergine":"eggplant","eggplant":"aubergine",
     "trauben":"grape","weintraub":"grape",
@@ -1864,27 +1858,70 @@ document.getElementById("af-scan-btn").onclick=async()=>{
       .map(w=>w.trim()).filter(w=>w.length>2 && !STOP.has(w)).map(stem).map(w=>SYNS[w]||w);
     return new Set(words);
   };
+  // Check if two items are price-compatible (unit price OR line-total match)
+  const priceCompatible = (a, b) => {
+    const aTotal = Math.round(a.qty * a.price * 100) / 100;
+    const bTotal = Math.round(b.qty * b.price * 100) / 100;
+    return Math.abs(a.price - b.price) < 0.011 || Math.abs(aTotal - bTotal) < 0.011;
+  };
+  const wordSim = (wa, wb) => {
+    if(!wa.size || !wb.size) return 0;
+    let sh = 0; for(const w of wa) if(wb.has(w)) sh++;
+    return sh / Math.min(wa.size, wb.size);
+  };
   const validCats = new Set(allCats());
-  const seenExact = new Set();
-  const seenFuzzy = []; // [{words, price, photoIdx}]
-  afItems=[];
-  allParsed.forEach((p, photoIdx) => {
-    (p.items||[]).forEach(it=>{
-      const item={ n:it.name||"", qty:Number(it.qty)||1, price:Number(it.price)||0, c:validCats.has(it.category)?it.category:"Consumables", dietary_tags:it.dietary_tags||[] };
-      if(!item.n || item.price===0) return;
-      const exactKey=`${item.n.trim().toLowerCase()}|${item.price}`;
-      if(seenExact.has(exactKey)) return;
-      const wa = mkWords(item.n);
-      const isDupe = seenFuzzy.some(s => {
-        if(s.photoIdx === photoIdx) return false; // never merge items from the same photo
-        if(Math.abs(s.price - item.price) > 0.001) return false;
-        if(!wa.size || !s.words.size) return false;
-        let sh=0; for(const w of wa) if(s.words.has(w)) sh++;
-        return sh / Math.min(wa.size, s.words.size) >= 0.70;
+
+  // Build filtered per-photo item lists (preserving order = receipt order)
+  const photoItemLists = allParsed.map(p =>
+    (p.items||[]).map(it => ({
+      n: it.name||"", qty: Number(it.qty)||1, price: Number(it.price)||0,
+      c: validCats.has(it.category)?it.category:"Consumables", dietary_tags: it.dietary_tags||[]
+    })).filter(it => it.n && it.price !== 0)
+  );
+
+  // accepted = items already added to afItems, with metadata for neighbor matching
+  const accepted = []; // [{words, item, photoIdx, posInPhoto}]
+  afItems = [];
+
+  photoItemLists.forEach((items, photoIdx) => {
+    // Annotate each item with its word-set
+    const annotated = items.map((item, pos) => ({
+      item, pos, wa: mkWords(item.n), isDupe: false
+    }));
+
+    // Phase 1: direct cross-photo match at ≥70%
+    annotated.forEach(a => {
+      a.isDupe = accepted.some(acc => {
+        if(acc.photoIdx === photoIdx) return false;
+        if(!priceCompatible(acc.item, a.item)) return false;
+        return wordSim(a.wa, acc.words) >= 0.70;
       });
+    });
+
+    // Phase 2: neighbor expansion — 2 passes to propagate chains
+    for(let pass = 0; pass < 2; pass++) {
+      for(let i = 0; i < annotated.length; i++) {
+        if(!annotated[i].isDupe) continue;
+        for(const delta of [-1, 1]) {
+          const j = i + delta;
+          if(j < 0 || j >= annotated.length || annotated[j].isDupe) continue;
+          const nb = annotated[j];
+          nb.isDupe = accepted.some(acc => {
+            if(acc.photoIdx === photoIdx) return false;
+            if(!priceCompatible(acc.item, nb.item)) return false;
+            return wordSim(nb.wa, acc.words) >= 0.50; // relaxed threshold for neighbors
+          });
+        }
+      }
+    }
+
+    // Phase 3: add non-duplicates to accepted & afItems
+    annotated.forEach(({ item, pos, wa, isDupe }) => {
       if(isDupe) return;
-      seenExact.add(exactKey);
-      seenFuzzy.push({words:wa, price:item.price, photoIdx});
+      // Skip within-photo exact duplicates too (belt-and-suspenders)
+      const exactKey = `${item.n.trim().toLowerCase()}|${item.price}`;
+      if(afItems.some(a => `${a.n.trim().toLowerCase()}|${a.price}` === exactKey)) return;
+      accepted.push({ words: wa, item, photoIdx, posInPhoto: pos });
       afItems.push(item);
     });
   });
