@@ -47,14 +47,13 @@ Deno.serve(async (req) => {
 
   const ALLOWED_RETURN_ORIGINS = [
     "https://smartsnergy.github.io",
-    "http://localhost:3000",
-    "http://127.0.0.1:5500",
   ];
   const safeReturnUrl = (() => {
     if (!return_url) return "https://smartsnergy.github.io/Trip-ledger";
     try {
       const u = new URL(return_url);
-      return ALLOWED_RETURN_ORIGINS.some(o => return_url.startsWith(o)) ? return_url : "https://smartsnergy.github.io/Trip-ledger";
+      // Exact origin match — startsWith() would allow "https://smartsnergy.github.io.evil.com".
+      return ALLOWED_RETURN_ORIGINS.includes(u.origin) ? return_url : "https://smartsnergy.github.io/Trip-ledger";
     } catch { return "https://smartsnergy.github.io/Trip-ledger"; }
   })();
 

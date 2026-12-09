@@ -1,0 +1,29 @@
+{
+  "name": "trip-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Trip Ledger — shared trip expense tracker (static SPA + Supabase)",
+  "scripts": {
+    "lint": "html-validate index.html landing.html && node tests/lint-scripts.js",
+    "test": "jest",
+    "test:integration": "deno test --allow-env --allow-read --no-check --config tests/integration/deno.json tests/integration/",
+    "test:e2e": "playwright test",
+    "test:perf": "lhci autorun",
+    "test:all": "npm run test && npm run test:e2e && npm run test:perf",
+    "serve": "http-server . -p 8080 -s -c-1"
+  },
+  "jest": {
+    "testEnvironment": "jsdom",
+    "testMatch": [
+      "<rootDir>/tests/unit/**/*.test.js"
+    ]
+  },
+  "devDependencies": {
+    "@lhci/cli": "^0.14.0",
+    "@playwright/test": "^1.49.0",
+    "html-validate": "^9.0.0",
+    "http-server": "^14.1.1",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0"
+  }
+}

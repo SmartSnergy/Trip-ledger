@@ -2,8 +2,6 @@ import Anthropic from "npm:@anthropic-ai/sdk@0.30.0";
 
 const ALLOWED_ORIGINS = [
   "https://smartsnergy.github.io",
-  "http://localhost:3000",
-  "http://127.0.0.1:5500",
 ];
 
 function corsHeaders(origin: string | null) {
@@ -286,8 +284,12 @@ Deno.serve(async (req) => {
     const contentLength = Number(req.headers.get("content-length") || 0);
     if (contentLength > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Payload too large" }), { status: 413, headers: ch });
 
-    const { image_base64, media_type, custom_categories } = await req.json();
-    if (!image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: ch });
+    const body = await req.json();
+    const { image_base64, custom_categories } = body;
+    const media_type = body.media_type;
+    const ALLOWED_TYPES = ["image/jpeg","image/png","image/webp","image/gif","image/heic"];
+    if (typeof image_base64 !== "string" || !image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: ch });
+    if (media_type && !ALLOWED_TYPES.includes(media_type)) return new Response(JSON.stringify({ error: "Unsupported image type" }), { status: 400, headers: ch });
     if (image_base64.length > 12 * 1024 * 1024) return new Response(JSON.stringify({ error: "Image too large" }), { status: 413, headers: ch });
 
     const mt = media_type || "image/jpeg";

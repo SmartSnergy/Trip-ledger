@@ -60,6 +60,17 @@ Deno.serve(async (req) => {
         const session = event.data.object as Stripe.Checkout.Session;
         const userId = session.client_reference_id;
         if (!userId) { console.warn("No client_reference_id on session"); break; }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+          console.warn("Invalid client_reference_id format:", userId); break;
+        }
+        // M1: reject unpaid sessions (e.g. SEPA delayed payment)
+        if (session.payment_status !== "paid") { console.warn("Skipping unpaid session", session.id); break; }
+        // M1: verify the paying email matches the account to prevent ID tampering
+        const { data: au } = await supabase.auth.admin.getUserById(userId);
+        const payerEmail = (session.customer_details?.email || "").toLowerCase();
+        if (!au?.user || (payerEmail && au.user.email?.toLowerCase() !== payerEmail)) {
+          console.warn("client_reference_id/email mismatch", session.id); break;
+        }
 
         const subscriptionId = session.subscription as string;
         const customerId = session.customer as string;
