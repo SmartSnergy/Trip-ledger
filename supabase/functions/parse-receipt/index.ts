@@ -276,6 +276,13 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "Active subscription required" }), { status: 402, headers: { ...ch, "Content-Type": "application/json" } });
     }
 
+    // Atomic per-user daily quota: trial=15 scans/day, active=150 scans/day
+    const dailyLimit = sub.status === "trial" ? 15 : 150;
+    const { data: allowed } = await sbAdmin.rpc("bump_scan", { p_user: caller.id, p_limit: dailyLimit });
+    if (!allowed) {
+      return new Response(JSON.stringify({ error: "Daily scan limit reached" }), { status: 429, headers: { ...ch, "Content-Type": "application/json" } });
+    }
+
     const contentLength = Number(req.headers.get("content-length") || 0);
     if (contentLength > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Payload too large" }), { status: 413, headers: ch });
 
