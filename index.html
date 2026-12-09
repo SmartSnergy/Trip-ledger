@@ -6,7 +6,10 @@
 <meta http-equiv="X-Frame-Options" content="DENY">
 <meta http-equiv="Content-Security-Policy" content="frame-ancestors 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Trip Ledger</title>
+<title>Tribu</title>
+<meta name="description" content="Split receipts fairly on trips and with housemates. Scan, claim, settle.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏕</text></svg>">
+<link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -544,7 +547,10 @@
     <span id="app-trial-msg"></span>
     <button id="app-trial-upgrade">Subscribe →</button>
   </div>
-  <h1 id="appTitle">Trip Ledger</h1>
+  <div style="display:flex;align-items:baseline;gap:10px;">
+    <h1 id="appTitle">Tribu</h1>
+    <span id="scan-counter" style="font-size:11px;color:var(--ink-soft);display:none;"></span>
+  </div>
   <p class="sub"><span id="tripRange"></span> Tap a receipt to claim items or assign the whole thing to one buyer. Presence and diet are set per person in Trip &amp; Members, and drive the Settlement tab automatically.</p>
   <div class="status-banner" id="statusBanner"></div>
 
@@ -852,7 +858,9 @@ const LAST_TRIP_KEY = "tlg_last_trip";
 
 let sbClient     = null;
 let currentUser  = null;
-let currentSub   = null;  // { status, trialEndsAt, plan, periodEnd }
+let currentSub   = null;  // kept for sign-out cleanup only
+let currentScanStatus = null; // { scans_used, scans_cap, expires_at } from last parse-receipt response
+let selectedPassPlan = null;  // plan_id chosen on the paywall screen
 let currentTripId = null;
 
 // ── Config helpers ────────────────────────────────────────────────────────────
@@ -869,48 +877,50 @@ function showScreen(id){
   document.getElementById(id).classList.add("active");
 }
 
-// ── Subscription helpers ──────────────────────────────────────────────────────
-async function fetchSubscription(){
-  const { data, error } = await sbClient.from("subscriptions").select("*").eq("user_id",currentUser.id).maybeSingle();
-  if(error) throw error;
-  if(!data) return { status:"expired" }; // trigger hasn't fired yet — shouldn't happen
-  if(data.status==="trial"){
-    const trialEnd = new Date(data.trial_ends_at);
-    return trialEnd > new Date()
-      ? { status:"trial", trialEndsAt: trialEnd }
-      : { status:"expired" };
-  }
-  if(data.status==="active"){
-    const periodEnd = new Date(data.current_period_end);
-    return periodEnd > new Date()
-      ? { status:"active", plan: data.plan, periodEnd }
-      : { status:"expired" };
-  }
-  return { status: data.status }; // cancelled / expired
-}
-
-function daysLeft(date){ return Math.max(0, Math.ceil((date-new Date())/86400000)); }
-
-function renderTrialBanner(bannerId, msgId, upgradeId){
-  const banner = document.getElementById(bannerId);
-  if(currentSub && currentSub.status==="trial"){
-    const days = daysLeft(currentSub.trialEndsAt);
-    document.getElementById(msgId).textContent =
-      days > 0 ? `${days} day${days===1?'':'s'} left in your free trial` : "Your trial ends today";
-    banner.style.display = "flex";
-    document.getElementById(upgradeId).onclick = () => showScreen("screen-paywall");
+// ── Scan counter ──────────────────────────────────────────────────────────────
+function renderScanCounter(ss){
+  if(!ss) return;
+  currentScanStatus = ss;
+  const el = document.getElementById("scan-counter");
+  if(!el) return;
+  const used = ss.scans_used ?? 0, cap = ss.scans_cap ?? 0;
+  const exp = ss.expires_at ? new Date(ss.expires_at) : null;
+  const expStr = exp ? exp.toLocaleDateString("en-GB",{day:"numeric",month:"short"}) : "";
+  el.textContent = `${used} / ${cap} scans${expStr ? " · pass ends "+expStr : ""}`;
+  el.style.display = "";
+  if(used >= cap){
+    el.style.color = "var(--clay)";
+  } else if(used >= cap * 0.8){
+    el.style.color = "var(--amber)";
+    showStatusBanner("⚠️ "+Math.round((cap-used))+" scans remaining — consider a top-up.", "warn");
   } else {
-    banner.style.display = "none";
+    el.style.color = "var(--ink-soft)";
   }
 }
 
-// ── Stripe payment links ──────────────────────────────────────────────────────
-function openStripeLink(base){
-  if(!base){ alert("Stripe payment link not configured yet — set STRIPE_MONTHLY_LINK / STRIPE_YEARLY_LINK in index.html."); return; }
-  const url = new URL(base);
-  url.searchParams.set("client_reference_id", currentUser.id);
-  url.searchParams.set("prefilled_email", currentUser.email);
-  window.open(url.toString(), "_blank", "noopener,noreferrer");
+function showStatusBanner(msg, kind){
+  const el = document.getElementById("statusBanner");
+  if(!el) return;
+  el.textContent = msg;
+  el.style.display = "";
+  el.style.background = kind==="warn" ? "var(--amber-soft)" : "var(--pine-soft)";
+  el.style.color = kind==="warn" ? "var(--amber)" : "var(--pine)";
+  setTimeout(()=>{ el.textContent=""; el.style.display="none"; }, 7000);
+}
+
+// ── Checkout ──────────────────────────────────────────────────────────────────
+async function openCheckout(planId, tripId){
+  const { data:{ session } } = await sbClient.auth.getSession();
+  if(!session){ alert("Sign in first."); return; }
+  const supabaseUrl = sbClient.supabaseUrl || DEFAULT_SUPABASE_URL;
+  const resp = await fetch(`${supabaseUrl}/functions/v1/create-checkout`, {
+    method: "POST",
+    headers: { "Content-Type":"application/json", "Authorization":"Bearer "+session.access_token },
+    body: JSON.stringify({ plan_id: planId, trip_id: tripId||null, success_url: window.location.href, cancel_url: window.location.href }),
+  });
+  const json = await resp.json();
+  if(json.url) window.location.href = json.url;
+  else alert("Checkout error: "+(json.error||"unknown"));
 }
 
 async function openManagePortal(){
@@ -1040,18 +1050,58 @@ document.getElementById("auth-submit").onclick = async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 //  SCREEN 3: Paywall
 // ─────────────────────────────────────────────────────────────────────────────
-document.getElementById("subscribe-monthly").onclick = () => openStripeLink(STRIPE_MONTHLY_LINK);
-document.getElementById("subscribe-yearly").onclick  = () => openStripeLink(STRIPE_YEARLY_LINK);
-document.getElementById("paywall-signout").onclick   = async () => { await sbClient.auth.signOut(); currentUser=null; currentSub=null; showScreen("screen-auth"); };
-document.getElementById("refresh-sub-btn").onclick   = async () => {
+// Plan card selection
+["pw-plan-s","pw-plan-m","pw-plan-l"].forEach(id => {
+  document.getElementById(id).onclick = () => {
+    document.querySelectorAll("#screen-paywall .plan-card").forEach(c=>c.classList.remove("selected"));
+    const card = document.getElementById(id);
+    card.classList.add("selected");
+    selectedPassPlan = card.dataset.plan;
+    document.getElementById("pw-buy-pass").disabled = false;
+  };
+});
+
+document.getElementById("pw-buy-pass").onclick = async () => {
+  if(!selectedPassPlan){ alert("Choose a pass size first."); return; }
+  document.getElementById("pw-buy-pass").textContent = "Opening checkout…";
+  document.getElementById("pw-buy-pass").disabled = true;
+  try { await openCheckout(selectedPassPlan, currentTripId); }
+  catch(e){ alert("Checkout failed: "+errMsg(e)); }
+  finally { document.getElementById("pw-buy-pass").textContent = "Buy pass for this trip"; document.getElementById("pw-buy-pass").disabled = false; }
+};
+
+document.getElementById("pw-topup").onclick = async () => {
+  document.getElementById("pw-topup").textContent = "Opening checkout…";
+  document.getElementById("pw-topup").disabled = true;
+  try { await openCheckout("topup_50", currentTripId); }
+  catch(e){ alert("Checkout failed: "+errMsg(e)); }
+  finally { document.getElementById("pw-topup").textContent = "+ 50 scans top-up · €2"; document.getElementById("pw-topup").disabled = false; }
+};
+
+document.getElementById("pw-annual").onclick = async () => {
+  document.getElementById("pw-annual").textContent = "Opening…";
+  document.getElementById("pw-annual").disabled = true;
+  try { await openCheckout("annual", null); }
+  catch(e){ alert("Checkout failed: "+errMsg(e)); }
+  finally { document.getElementById("pw-annual").textContent = "Get annual"; document.getElementById("pw-annual").disabled = false; }
+};
+
+document.getElementById("paywall-signout").onclick = async () => {
+  await sbClient.auth.signOut();
+  currentUser = null; currentSub = null; currentTripId = null;
+  showScreen("screen-auth");
+};
+
+document.getElementById("refresh-sub-btn").onclick = async () => {
   if(!currentUser) return;
   const btn = document.getElementById("refresh-sub-btn");
   btn.textContent = "Checking…"; btn.disabled = true;
-  try {
-    currentSub = await fetchSubscription();
-    await routeAfterAuth();
-  } catch(e){ /* silent */ }
-  finally { btn.textContent = "Refresh status"; btn.disabled = false; }
+  // If a scan_status is now available (entitlement created after payment), re-enter the app
+  if(currentTripId){
+    const { data: ss } = await sbClient.rpc("trip_scan_status", { p_trip: currentTripId });
+    if(ss?.[0]){ renderScanCounter(ss[0]); await enterTripsScreen(); }
+  } else { await routeAfterAuth(); }
+  btn.textContent = "Refresh status"; btn.disabled = false;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1069,7 +1119,7 @@ async function enterTripsScreen(){
   // Update user button label
   const email = currentUser.email || "Account";
   document.getElementById("trips-user-btn").textContent = email.split("@")[0] + " ▾";
-  renderTrialBanner("trips-trial-banner","trips-trial-msg","trips-trial-upgrade");
+  document.getElementById("trips-trial-banner").style.display="none";
   showScreen("screen-trips");
   await renderTripsList();
 }
@@ -1143,7 +1193,7 @@ async function enterApp(trip){
   localStorage.setItem(LAST_TRIP_KEY, trip.id);
   const email = currentUser.email || "Account";
   document.getElementById("app-user-btn").textContent = email.split("@")[0] + " ▾";
-  renderTrialBanner("app-trial-banner","app-trial-msg","app-trial-upgrade");
+  document.getElementById("app-trial-banner").style.display="none";
   document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.view==="receipts"));
   document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-receipts"));
   calendarFilter = null;
@@ -1873,10 +1923,23 @@ document.getElementById("af-scan-btn").onclick=async()=>{
       const resp = await fetch(`${supabaseUrl}/functions/v1/parse-receipt`, {
         method: "POST",
         headers: { "Content-Type":"application/json", "Authorization":`Bearer ${token}` },
-        body: JSON.stringify({ image_base64, media_type:"image/jpeg", custom_categories: catPayload }),
+        body: JSON.stringify({ image_base64, media_type:"image/jpeg", custom_categories: catPayload, trip_id: currentTripId }),
       });
+      if(resp.status === 402){
+        // No entitlement — show paywall
+        document.getElementById("paywall-context").textContent = "You've used up all scans for this trip. Buy a pass to continue scanning, or enter receipts manually.";
+        btn.disabled=false; btn.textContent="Scan receipt";
+        st.textContent=""; st.className="scan-status";
+        // Show top-up button if there's an active (but exhausted) entitlement
+        const ssEl = document.getElementById("pw-topup");
+        if(ssEl && currentScanStatus && currentScanStatus.scans_cap > 0) ssEl.style.display="";
+        showScreen("screen-paywall");
+        return;
+      }
       if(!resp.ok){ const raw=await resp.text(); let msg=raw; try{ const j=JSON.parse(raw); msg=j.error||j.message||raw; }catch(_){} throw new Error(msg||`Server error ${resp.status}`); }
-      allParsed.push(await resp.json());
+      const parsed = await resp.json();
+      if(parsed.scan_status) renderScanCounter(parsed.scan_status);
+      allParsed.push(parsed);
     } catch(err){
       let msg=err?.message||(typeof err==="string"?err:null)||"Unknown error";
       if(msg.toLowerCase().includes("sideways")||msg.toLowerCase().includes("rotate")||msg.toLowerCase().includes("portrait"))
@@ -2434,15 +2497,16 @@ document.getElementById("af-save").onclick=async()=>{
 };
 
 // ═══════════════════════════════════════════════════════════
-//  Route after successful auth — check subscription and go
+//  Route after successful auth
 // ═══════════════════════════════════════════════════════════
 async function routeAfterAuth(){
-  currentSub = await fetchSubscription();
-  if(currentSub.status === "trial" || currentSub.status === "active"){
-    await enterTripsScreen();
-  } else {
-    showScreen("screen-paywall");
+  // Check ?checkout=success — Stripe redirected back after payment
+  const params = new URLSearchParams(window.location.search);
+  if(params.get("checkout") === "success"){
+    history.replaceState(null, "", window.location.pathname);
+    showStatusBanner("Payment confirmed — your scans are ready.", "ok");
   }
+  await enterTripsScreen();
 }
 
 // ═══════════════════════════════════════════════════════════

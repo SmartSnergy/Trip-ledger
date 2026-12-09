@@ -70,6 +70,7 @@ Deno.serve(async (req) => {
         customer_email: user.email,
         line_items: [{ price: plan.stripe_price_id, quantity: 1 }],
         metadata: { user_id: user.id, plan_id },
+        subscription_data: { metadata: { user_id: user.id } },
         client_reference_id: user.id,
         success_url: `${returnBase}?checkout=success&plan=${plan_id}`,
         cancel_url: `${cancelBase}?checkout=cancel`,
