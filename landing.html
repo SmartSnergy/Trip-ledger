@@ -454,6 +454,9 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
 .footer-links a:hover { color: var(--text); }
 .footer-copy { font-size: 12px; color: var(--subtle); }
 
+/* Demo panel label — reused in every panel */
+.dpl { font-family:var(--fh); font-size:11px; color:var(--muted); letter-spacing:0.08em; text-transform:uppercase; margin-bottom:14px; }
+
 /* Food preference chips */
 .prefs-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
 .pref-person { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--card-border); border-radius:50px; padding:5px 11px 5px 7px; }
@@ -519,7 +522,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
       <div>
         <div class="hero-eyebrow">AI-powered expense splitting</div>
         <h1>Share<br>everything.<br><em>Calculate<br>nothing.</em></h1>
-        <p class="hero-sub">Scan receipts in any language. Split by who was there, what they ordered, how long they stayed. Settle the whole trip in one tap.</p>
+        <p class="hero-sub">Scan grocery and restaurant receipts in any language. Split by who grabbed what, what they ordered, how long they stayed. Settle the whole trip in one tap.</p>
         <div class="hero-actions">
           <a href="https://smartsnergy.github.io/Trip-ledger" target="_blank" class="btn-primary">
             Start your trip
@@ -588,7 +591,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
       <div class="step">
         <div class="step-num">2</div>
         <h3>Assign &amp; split</h3>
-        <p>Tap who had what. Assign dietary items, mark who was there each day, split accommodation by exact nights stayed.</p>
+        <p>Tap who grabbed what from the grocery run, assign restaurant dishes, mark who was there each day, split accommodation by exact nights stayed.</p>
       </div>
       <div class="step">
         <div class="step-num">3</div>
@@ -616,8 +619,8 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
         </div>
         <div class="c-body">
           <span class="c-tag">Multi-language AI</span>
-          <h3>Scan any receipt</h3>
-          <p>German, French, Italian, English. Point and shoot — the rest is automatic.</p>
+          <h3>Scan grocery receipts</h3>
+          <p>Supermarket, bakery, deli — scan in any language and each item is auto-assigned to whoever grabbed it.</p>
         </div>
       </div>
 
@@ -711,7 +714,11 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
         <h2>See a real<br>split in action</h2>
         <p class="section-sub" style="margin-bottom:32px;">Choose a scenario — see exactly how Trip Ledger resolves it.</p>
         <div class="demo-scenarios">
-          <div class="demo-scen active" onclick="showDemo('restaurant',this)">
+          <div class="demo-scen active" onclick="showDemo('grocery',this)">
+            <div class="scen-icon">🛒</div>
+            <div><h4>Grocery receipt</h4><p>Supermarket run — everyone grabbed different things, a few shared items.</p></div>
+          </div>
+          <div class="demo-scen" onclick="showDemo('restaurant',this)">
             <div class="scen-icon">🍽️</div>
             <div><h4>Restaurant bill</h4><p>Four friends, one cheque — different dishes, shared wine.</p></div>
           </div>
@@ -734,8 +741,27 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
         </div>
       </div>
       <div class="demo-visual" id="demoVisual">
-        <div class="demo-panel active" id="demo-restaurant">
-          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:14px;">Restaurant La Belle — €92.60</div>
+        <!-- Grocery receipt panel (default) -->
+        <div class="demo-panel active" id="demo-grocery">
+          <div class="dpl">Lidl France — €23.45 · 4 people</div>
+          <div class="bill-row"><div class="bill-item">Mozzarella gerieben</div><div class="bill-price">€3.49</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Kirpa Mint Tea</div><div class="bill-price">€1.75</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Bio Wiener Sausages</div><div class="bill-price">€5.49</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Schoko Noisette</div><div class="bill-price">€2.99</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba on" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Cornichons 370ml</div><div class="bill-price">€1.29</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Oat milk × 2 — shared</div><div class="bill-price">€3.60</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba on" style="background:var(--split-c)">J</div><div class="ba on" style="background:#4a90b8">T</div></div></div>
+          <div class="bill-row"><div class="bill-item">Toilet roll 8pk — shared</div><div class="bill-price">€4.84</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba on" style="background:var(--split-c)">J</div><div class="ba on" style="background:#4a90b8">T</div></div></div>
+          <div class="demo-total"><span>AI scanned &amp; assigned</span><span style="color:var(--accent-lt)">30 seconds</span></div>
+          <div class="demo-splits">
+            <div class="dsrow"><div class="dsname" style="color:var(--split-a)">Anna</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-a);width:60%"></div></div><div class="dsamt">€8.98</div></div>
+            <div class="dsrow"><div class="dsname" style="color:var(--split-b)">Marco</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-b);width:25%"></div></div><div class="dsamt">€3.75</div></div>
+            <div class="dsrow"><div class="dsname" style="color:var(--split-c)">Jana</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-c);width:16%"></div></div><div class="dsamt">€2.41</div></div>
+            <div class="dsrow"><div class="dsname" style="color:#4a90b8">Tom</div><div class="dsbar-wrap"><div class="dsbar" style="background:#4a90b8;width:55%"></div></div><div class="dsamt">€8.31</div></div>
+          </div>
+        </div>
+
+        <div class="demo-panel" id="demo-restaurant">
+          <div class="dpl">Restaurant La Belle — €92.60</div>
           <div class="bill-row"><div class="bill-item">Duck confit</div><div class="bill-price">€24.00</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
           <div class="bill-row"><div class="bill-item">Vegetable risotto</div><div class="bill-price">€18.00</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
           <div class="bill-row"><div class="bill-item">Lamb shoulder</div><div class="bill-price">€26.00</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba on" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
@@ -750,7 +776,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
           </div>
         </div>
         <div class="demo-panel" id="demo-accommodation">
-          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:14px;">Airbnb Montmartre — €420 / 7 nights</div>
+          <div class="dpl">Airbnb Montmartre — €420 / 7 nights</div>
           <div class="bill-row" style="flex-direction:column;align-items:flex-start;gap:6px;"><div style="display:flex;justify-content:space-between;width:100%;"><div class="bill-item">Anna &amp; Marco</div><div class="bill-price">7 nights</div></div><div style="width:100%;height:18px;background:var(--card);border-radius:4px;overflow:hidden;position:relative;"><div style="position:absolute;left:0;width:100%;height:100%;background:rgba(91,158,122,0.4);border-radius:4px;"></div><div style="position:absolute;left:0;top:50%;transform:translateY(-50%);font-family:var(--fh);font-size:10px;color:var(--text);padding-left:8px;">Mon → Sun</div></div></div>
           <div class="bill-row" style="flex-direction:column;align-items:flex-start;gap:6px;margin-top:4px;"><div style="display:flex;justify-content:space-between;width:100%;"><div class="bill-item">Jana</div><div class="bill-price">4 nights</div></div><div style="width:100%;height:18px;background:var(--card);border-radius:4px;overflow:hidden;position:relative;"><div style="position:absolute;left:14%;width:57%;height:100%;background:rgba(123,104,212,0.4);border-radius:4px;"></div><div style="position:absolute;left:14%;top:50%;transform:translateY(-50%);font-family:var(--fh);font-size:10px;color:var(--text);padding-left:8px;">Wed → Sat</div></div></div>
           <div class="bill-row" style="flex-direction:column;align-items:flex-start;gap:6px;margin-top:4px;"><div style="display:flex;justify-content:space-between;width:100%;"><div class="bill-item">Tom</div><div class="bill-price">3 nights</div></div><div style="width:100%;height:18px;background:var(--card);border-radius:4px;overflow:hidden;position:relative;"><div style="position:absolute;left:57%;width:43%;height:100%;background:rgba(74,144,184,0.4);border-radius:4px;"></div><div style="position:absolute;left:57%;top:50%;transform:translateY(-50%);font-family:var(--fh);font-size:10px;color:var(--text);padding-left:8px;">Fri → Sun</div></div></div>
@@ -763,7 +789,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
           </div>
         </div>
         <div class="demo-panel" id="demo-dietary">
-          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:14px;">Marché Alimentaire — €47.80</div>
+          <div class="dpl">Marché Alimentaire — €47.80</div>
           <div class="bill-row"><div class="bill-item">🌿 Vegan mezze platter</div><div class="bill-price">€14.00</div><div class="bill-avatars"><div class="ba on" style="background:var(--split-a)">A</div><div class="ba" style="background:var(--split-b)">M</div><div class="ba on" style="background:var(--split-c)">J</div><div class="ba" style="background:#4a90b8">T</div></div></div>
           <div class="bill-row"><div class="bill-item">🥩 Charcuterie board</div><div class="bill-price">€18.00</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba on" style="background:#4a90b8">T</div></div></div>
           <div class="bill-row"><div class="bill-item">🧀 Cheese selection</div><div class="bill-price">€12.00</div><div class="bill-avatars"><div class="ba" style="background:var(--split-a)">A</div><div class="ba on" style="background:var(--split-b)">M</div><div class="ba" style="background:var(--split-c)">J</div><div class="ba on" style="background:#4a90b8">T</div></div></div>
@@ -778,7 +804,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
         </div>
         <!-- Food preferences panel -->
         <div class="demo-panel" id="demo-prefs">
-          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:12px;">Preferences · Restaurant night</div>
+          <div class="dpl">Preferences · Restaurant night</div>
           <div class="prefs-row">
             <div class="pref-person">
               <div class="ba on" style="background:var(--split-a);width:26px;height:26px;font-size:11px;border:none;">A</div>
@@ -853,7 +879,7 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
 
         <!-- Full trip breakdown panel -->
         <div class="demo-panel" id="demo-breakdown">
-          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Summer road trip · A M J T</div>
+          <div class="dpl">Summer road trip · A M J T</div>
           <div class="month-tabs">
             <button class="mtab active" onclick="switchMonth('jul',this)">July</button>
             <button class="mtab" onclick="switchMonth('aug',this)">August</button>
