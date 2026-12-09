@@ -19,7 +19,7 @@ insert into public.plans (id, kind, price_cents, scan_cap, duration_days, active
   ('trip_pass_m',     'pass',   600,  150, 30,   true, 2),   -- €6 / 150 scans  ← active default
   ('trip_pass_l',     'pass',   1000, 300, 30,   true, 3),   -- €10 / 300 scans ← best value
   ('topup_50',        'topup',  200,  50,  null, true, 4),   -- €2 / +50 scans
-  ('annual',          'annual', 2500, 600, 365,  true, 5)    -- €25 / 600 scans/year
+  ('annual',          'annual', 2500, 1000, 365, true, 5)    -- €25 / 1000 scans/year
 on conflict (id) do nothing;
 
 -- ── 2. Profiles (free_trip_used flag) ────────────────────────────────────────

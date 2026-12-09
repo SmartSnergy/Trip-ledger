@@ -122,7 +122,7 @@ Deno.serve(async (req) => {
           user_id: userId,
           trip_id: null,
           plan_id: "annual",
-          scans_cap: 600,
+          scans_cap: 1000,
           scans_used: 0,
           expires_at: expiresAt,
           stripe_ref: subId,
