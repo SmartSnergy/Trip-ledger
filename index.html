@@ -423,6 +423,7 @@
         <input class="f-input" id="auth-name" type="text" placeholder="e.g. Josh">
       </div>
       <div class="f-error" id="auth-error"></div>
+      <div class="h-captcha" data-sitekey="0f08c3b2-fe92-4974-8cea-ce4a07eaea1e" style="margin:12px 0;"></div>
       <button class="f-btn" id="auth-submit">Sign in</button>
       <button class="f-link" id="auth-forgot" style="display:block;margin-top:12px;">Forgot password?</button>
       <button class="f-link" id="cfg-back-btn" style="display:block;margin-top:6px;font-size:11px;color:var(--stone);">Change database connection…</button>
@@ -762,6 +763,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script src="https://js.hcaptcha.com/1/api.js" async defer></script>
 <script>
 // ═══════════════════════════════════════════════════════════
 //  DEPLOY CONFIG — fill these in before pushing to GitHub Pages
@@ -974,12 +976,14 @@ document.getElementById("auth-submit").onclick = async () => {
   const errEl    = document.getElementById("auth-error");
   errEl.textContent = ""; errEl.style.color = "";
   if(!email || !password){ errEl.textContent = "Enter your email and password."; return; }
+  const captchaToken = window.hcaptcha?.getResponse();
+  if(!captchaToken){ errEl.textContent = "Please complete the captcha."; return; }
   const btn = document.getElementById("auth-submit");
   btn.disabled = true; btn.textContent = authMode==="signup" ? "Creating…" : "Signing in…";
   try {
     let result;
     if(authMode === "signup"){
-      result = await sbClient.auth.signUp({ email, password });
+      result = await sbClient.auth.signUp({ email, password, options: { captchaToken } });
       if(result.error) throw result.error;
       if(result.data.user && !result.data.session){
         errEl.style.color = "var(--pine)";
@@ -988,13 +992,14 @@ document.getElementById("auth-submit").onclick = async () => {
         return;
       }
     } else {
-      result = await sbClient.auth.signInWithPassword({ email, password });
+      result = await sbClient.auth.signInWithPassword({ email, password, options: { captchaToken } });
       if(result.error) throw result.error;
     }
     currentUser = result.data.user || result.data.session?.user;
     await routeAfterAuth();
   } catch(err){
     errEl.textContent = errMsg(err) || "Authentication failed.";
+    window.hcaptcha?.reset();
   } finally { btn.disabled=false; btn.textContent = authMode==="signup"?"Create account":"Sign in"; }
 };
 
