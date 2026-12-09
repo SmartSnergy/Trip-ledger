@@ -1,4 +1,5 @@
 import Anthropic from "npm:@anthropic-ai/sdk@0.30.0";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ALLOWED_ORIGINS = [
   "https://smartsnergy.github.io",
@@ -261,32 +262,33 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("Authorization");
     if (!auth) return new Response("Unauthorized", { status: 401, headers: ch });
 
-    // Check subscription — only active/trial users may call the AI endpoint.
-    const { createClient } = await import("npm:@supabase/supabase-js@2");
+    // Auth
     const sbUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
     const { data: { user: caller } } = await sbUser.auth.getUser();
     if (!caller) return new Response("Unauthorized", { status: 401, headers: ch });
 
     const sbAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data: sub } = await sbAdmin.from("subscriptions").select("status, trial_ends_at").eq("user_id", caller.id).single();
-    const trialExpired = sub?.status === "trial" && sub.trial_ends_at && new Date(sub.trial_ends_at) < new Date();
-    if (!sub || !["active", "trial"].includes(sub.status) || trialExpired) {
-      return new Response(JSON.stringify({ error: "Active subscription required" }), { status: 402, headers: { ...ch, "Content-Type": "application/json" } });
-    }
-
-    // Atomic per-user daily quota: trial=15 scans/day, active=150 scans/day
-    const dailyLimit = sub.status === "trial" ? 15 : 150;
-    const { data: allowed } = await sbAdmin.rpc("bump_scan", { p_user: caller.id, p_limit: dailyLimit });
-    if (!allowed) {
-      return new Response(JSON.stringify({ error: "Daily scan limit reached" }), { status: 429, headers: { ...ch, "Content-Type": "application/json" } });
-    }
 
     const contentLength = Number(req.headers.get("content-length") || 0);
     if (contentLength > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Payload too large" }), { status: 413, headers: ch });
 
     const body = await req.json();
-    const { image_base64, custom_categories } = body;
+    const { image_base64, custom_categories, trip_id } = body;
     const media_type = body.media_type;
+
+    // Resolve entitlement: find organizer for this trip, then atomically use a scan
+    let organizerId = caller.id;
+    if (trip_id) {
+      const { data: trip } = await sbAdmin.from("trips").select("user_id").eq("id", trip_id).single();
+      if (trip) organizerId = trip.user_id;
+    }
+    const { data: entitlementId } = await sbAdmin.rpc("resolve_and_use_scan", {
+      p_organizer: organizerId,
+      p_trip: trip_id || null,
+    });
+    if (!entitlementId) {
+      return new Response(JSON.stringify({ error: "no_entitlement", reason: "no_entitlement" }), { status: 402, headers: { ...ch, "Content-Type": "application/json" } });
+    }
     const ALLOWED_TYPES = ["image/jpeg","image/png","image/webp","image/gif","image/heic"];
     if (typeof image_base64 !== "string" || !image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: ch });
     if (media_type && !ALLOWED_TYPES.includes(media_type)) return new Response(JSON.stringify({ error: "Unsupported image type" }), { status: 400, headers: ch });
@@ -309,9 +311,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    // ── First pass: full parse ────────────────────────────────────────────────
+    // ── First pass: Haiku (cheap + fast); fallback to Sonnet if parse fails ───
     const firstResp = await client.messages.create({
-      model: "claude-sonnet-5-5",
+      model: "claude-haiku-5-5",
       max_tokens: 8192,
       system: systemContent as any,
       messages: [{
@@ -342,7 +344,7 @@ Deno.serve(async (req) => {
         .join("\n");
 
       const secondResp = await client.messages.create({
-        model: "claude-sonnet-5-5",
+        model: "claude-haiku-5-5",
         max_tokens: 4096,
         system: systemContent as any,
         messages: [{
@@ -397,7 +399,26 @@ Otherwise return ONLY a JSON array (no wrapper object):
       });
     }
 
-    return new Response(JSON.stringify(parsed), {
+    // Write scan log (fire-and-forget — don't block response on it)
+    sbAdmin.from("scan_log").insert({
+      user_id: caller.id,
+      trip_id: trip_id || null,
+      entitlement_id: entitlementId,
+      model: "claude-haiku-5-5",
+      input_tokens: firstResp.usage?.input_tokens,
+      output_tokens: firstResp.usage?.output_tokens,
+      success: (parsed.items || []).length > 0,
+      fallback_used: false,
+    }).then(() => {});
+
+    // Fetch updated scan status so the UI counter stays in sync
+    let scanStatus = null;
+    if (trip_id) {
+      const { data: ss } = await sbAdmin.rpc("trip_scan_status", { p_trip: trip_id });
+      scanStatus = ss?.[0] ?? null;
+    }
+
+    return new Response(JSON.stringify({ ...parsed, scan_status: scanStatus }), {
       headers: { ...ch, "Content-Type": "application/json" },
     });
   } catch (err) {

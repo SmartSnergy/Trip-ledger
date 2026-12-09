@@ -408,8 +408,8 @@
 <div class="screen" id="screen-auth">
   <div class="card-wrap">
     <div class="card">
-      <h1>Trip Ledger</h1>
-      <p class="tagline">Sign in to access your trips, or create a new account for a 3-day free trial.</p>
+      <h1>Tribu</h1>
+      <p class="tagline">Split groceries and expenses with your group — whether you're on a trip together or sharing a flat and buying food as a household. Scan receipts, claim what you ate, settle up fairly.</p>
       <div class="auth-mode">
         <button class="active" id="auth-tab-signin">Sign in</button>
         <button id="auth-tab-signup">Create account</button>
@@ -436,28 +436,54 @@
      ════════════════════════════════════════════════════ -->
 <div class="screen" id="screen-paywall">
   <div class="card-wrap">
-    <div class="card">
-      <h1>Your trial has ended</h1>
-      <p class="tagline">Pick a plan to keep using Trip Ledger. Cancel any time.</p>
-      <div class="plan-grid">
-        <div class="plan-card">
-          <div class="plan-name">Monthly</div>
-          <div class="plan-price">€2</div>
-          <div class="plan-sub">per month</div>
-          <button class="plan-btn" id="subscribe-monthly">Subscribe</button>
+    <div class="card" style="max-width:420px;">
+      <h1 style="font-size:22px;margin-bottom:4px;">Get a scan pass</h1>
+      <p class="tagline" id="paywall-context">Your first free trip's scans are used up. Buy a pass to keep scanning — or enter receipts manually, always free.</p>
+
+      <!-- Trip pass tiers -->
+      <div class="plan-grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0 8px;">
+        <div class="plan-card" style="cursor:pointer;" id="pw-plan-s" data-plan="trip_pass_s">
+          <div class="plan-name" style="font-size:12px;">Light</div>
+          <div class="plan-price">€3</div>
+          <div class="plan-sub">50 scans · 30 days</div>
         </div>
-        <div class="plan-card featured">
-          <div class="plan-name">Annual</div>
-          <div class="plan-price">€20</div>
-          <div class="plan-sub">per year</div>
-          <div class="plan-badge">Save €4</div>
-          <button class="plan-btn" id="subscribe-yearly">Subscribe</button>
+        <div class="plan-card" style="cursor:pointer;" id="pw-plan-m" data-plan="trip_pass_m">
+          <div class="plan-name" style="font-size:12px;">Standard</div>
+          <div class="plan-price">€6</div>
+          <div class="plan-sub">150 scans · 30 days</div>
+        </div>
+        <div class="plan-card featured" style="cursor:pointer;" id="pw-plan-l" data-plan="trip_pass_l">
+          <div class="plan-badge" style="font-size:10px;top:6px;">Best value</div>
+          <div class="plan-name" style="font-size:12px;">Full</div>
+          <div class="plan-price">€10</div>
+          <div class="plan-sub">300 scans · 30 days</div>
         </div>
       </div>
+
+      <button class="f-btn" id="pw-buy-pass" style="margin-bottom:10px;">Buy pass for this trip</button>
+
+      <!-- Top-up (shown when there's an active pass running low) -->
+      <button class="f-btn" id="pw-topup" style="display:none;background:var(--stone);margin-bottom:10px;">+ 50 scans top-up · €2</button>
+
+      <!-- Annual -->
+      <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-size:13px;font-weight:600;">Annual — €25/year</div>
+            <div style="font-size:11px;color:var(--ink-soft);">600 scans/year · all your trips · auto-renews</div>
+          </div>
+          <button class="plan-btn" id="pw-annual" style="flex-shrink:0;">Get annual</button>
+        </div>
+      </div>
+
+      <div style="font-size:11px;color:var(--ink-soft);text-align:center;margin:4px 0 12px;">
+        Manual entry, claiming &amp; settlement viewing are always free.
+      </div>
+
       <div class="paywall-note">
-        Already subscribed? <button id="refresh-sub-btn">Refresh status</button>
+        Already paid? <button id="refresh-sub-btn">Refresh status</button>
       </div>
-      <button class="f-link" id="paywall-signout" style="display:block;margin-top:16px;text-align:center;">Sign out</button>
+      <button class="f-link" id="paywall-signout" style="display:block;margin-top:12px;text-align:center;">Sign out</button>
     </div>
   </div>
 </div>
@@ -468,7 +494,7 @@
 <div class="screen" id="screen-trips">
   <div class="wrap">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-      <h1>Trip Ledger</h1>
+      <h1>Tribu</h1>
       <div class="user-menu-wrap">
         <button class="user-btn" id="trips-user-btn">…</button>
         <div class="user-dropdown" id="trips-user-dropdown">

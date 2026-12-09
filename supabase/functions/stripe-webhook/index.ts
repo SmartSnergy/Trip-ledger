@@ -16,10 +16,6 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
-function planFromSub(sub: Stripe.Subscription): string {
-  return sub.items.data[0].price.recurring?.interval === "month" ? "monthly" : "yearly";
-}
-
 // Throws on DB error so the outer catch returns 500 and Stripe retries the event.
 async function dbWrite(promise: Promise<{ error: unknown }>): Promise<void> {
   const { error } = await promise;
@@ -55,93 +51,106 @@ Deno.serve(async (req) => {
 
   try {
     switch (event.type) {
-      // ── User completed checkout ────────────────────────────────────────────
+
+      // ── Pass or top-up purchased (one-time payment) ───────────────────────
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
         const userId = session.client_reference_id;
-        if (!userId) { console.warn("No client_reference_id on session"); break; }
+        if (!userId) { console.warn("No client_reference_id"); break; }
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
-          console.warn("Invalid client_reference_id format:", userId); break;
+          console.warn("Invalid client_reference_id format"); break;
         }
-        // M1: reject unpaid sessions (e.g. SEPA delayed payment)
-        if (session.payment_status !== "paid") { console.warn("Skipping unpaid session", session.id); break; }
-        // M1: verify the paying email matches the account to prevent ID tampering
+        if (session.payment_status !== "paid") { console.warn("Skipping unpaid session"); break; }
+
         const { data: au } = await supabase.auth.admin.getUserById(userId);
         const payerEmail = (session.customer_details?.email || "").toLowerCase();
         if (!au?.user || (payerEmail && au.user.email?.toLowerCase() !== payerEmail)) {
-          console.warn("client_reference_id/email mismatch", session.id); break;
+          console.warn("client_reference_id/email mismatch"); break;
         }
 
-        const subscriptionId = session.subscription as string;
-        const customerId = session.customer as string;
-        const sub = await stripe.subscriptions.retrieve(subscriptionId);
-        const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
+        const { plan_id, trip_id } = session.metadata ?? {};
+        if (!plan_id) { console.warn("No plan_id in metadata"); break; }
 
-        await dbWrite(supabase.from("subscriptions").upsert({
-          user_id:                userId,
-          status:                 "active",
-          stripe_customer_id:     customerId,
-          stripe_subscription_id: subscriptionId,
-          plan:                   planFromSub(sub),
-          current_period_end:     periodEnd,
-        }, { onConflict: "user_id" }) as unknown as Promise<{ error: unknown }>);
+        // Annual subscription: handled by invoice.paid below
+        if (session.mode === "subscription") break;
+
+        // Load plan from DB (source of truth)
+        const { data: plan } = await supabase.from("plans").select("*").eq("id", plan_id).single();
+        if (!plan) { console.warn("Plan not found:", plan_id); break; }
+
+        if (plan.kind === "topup") {
+          // Add scans to the active trip entitlement
+          const { data: ent } = await supabase.from("entitlements")
+            .select("id, scans_cap").eq("user_id", userId).eq("trip_id", trip_id).eq("status", "active")
+            .gt("expires_at", new Date().toISOString()).order("expires_at", { ascending: false }).limit(1).single();
+          if (ent) {
+            await dbWrite(supabase.from("entitlements")
+              .update({ scans_cap: ent.scans_cap + plan.scan_cap }).eq("id", ent.id) as unknown as Promise<{ error: unknown }>);
+          }
+        } else if (plan.kind === "pass") {
+          const expiresAt = new Date(Date.now() + (plan.duration_days || 30) * 86400_000).toISOString();
+          await dbWrite(supabase.from("entitlements").insert({
+            user_id: userId,
+            trip_id: trip_id || null,
+            plan_id,
+            scans_cap: plan.scan_cap,
+            scans_used: 0,
+            expires_at: expiresAt,
+            stripe_ref: session.id,
+          }) as unknown as Promise<{ error: unknown }>);
+        }
         break;
       }
 
-      // ── Renewal paid ──────────────────────────────────────────────────────
-      case "invoice.payment_succeeded": {
+      // ── Annual subscription: initial + renewals ───────────────────────────
+      case "invoice.paid": {
         const invoice = event.data.object as Stripe.Invoice;
-        if (invoice.billing_reason === "subscription_create") break; // already handled above
         const subId = invoice.subscription as string;
         if (!subId) break;
 
-        const sub = await stripe.subscriptions.retrieve(subId);
-        const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
+        const stripeSub = await stripe.subscriptions.retrieve(subId);
+        const userId = stripeSub.metadata?.user_id;
+        if (!userId) { console.warn("No user_id in subscription metadata"); break; }
 
-        await dbWrite(supabase.from("subscriptions")
-          .update({ status: "active", plan: planFromSub(sub), current_period_end: periodEnd })
-          .eq("stripe_subscription_id", subId) as unknown as Promise<{ error: unknown }>);
+        const expiresAt = new Date(stripeSub.current_period_end * 1000).toISOString();
+
+        // Expire any previous annual entitlement, then create a fresh one for this period
+        await supabase.from("entitlements")
+          .update({ status: "expired" }).eq("user_id", userId).eq("plan_id", "annual").eq("status", "active");
+
+        await dbWrite(supabase.from("entitlements").insert({
+          user_id: userId,
+          trip_id: null,
+          plan_id: "annual",
+          scans_cap: 600,
+          scans_used: 0,
+          expires_at: expiresAt,
+          stripe_ref: subId,
+        }) as unknown as Promise<{ error: unknown }>);
         break;
       }
 
-      // ── Payment failed ────────────────────────────────────────────────────
-      case "invoice.payment_failed": {
-        const invoice = event.data.object as Stripe.Invoice;
-        const subId = invoice.subscription as string;
-        if (!subId) break;
-
-        await dbWrite(supabase.from("subscriptions")
-          .update({ status: "expired" })
-          .eq("stripe_subscription_id", subId) as unknown as Promise<{ error: unknown }>);
-        break;
-      }
-
-      // ── Subscription cancelled ────────────────────────────────────────────
+      // ── Annual subscription cancelled ─────────────────────────────────────
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
-        await dbWrite(supabase.from("subscriptions")
-          .update({ status: "cancelled" })
-          .eq("stripe_subscription_id", sub.id) as unknown as Promise<{ error: unknown }>);
+        await supabase.from("entitlements")
+          .update({ status: "canceled" }).eq("stripe_ref", sub.id).eq("status", "active");
         break;
       }
 
-      // ── Subscription updated (plan change, etc.) ──────────────────────────
-      case "customer.subscription.updated": {
-        const sub = event.data.object as Stripe.Subscription;
-        const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
-
-        await dbWrite(supabase.from("subscriptions")
-          .update({
-            status:             sub.status === "active" ? "active" : "expired",
-            plan:               planFromSub(sub),
-            current_period_end: periodEnd,
-          })
-          .eq("stripe_subscription_id", sub.id) as unknown as Promise<{ error: unknown }>);
+      // ── Refund issued ─────────────────────────────────────────────────────
+      case "charge.refunded": {
+        const charge = event.data.object as Stripe.Charge;
+        const sessionId = charge.metadata?.checkout_session_id;
+        if (sessionId) {
+          await supabase.from("entitlements")
+            .update({ status: "refunded" }).eq("stripe_ref", sessionId);
+        }
         break;
       }
 
       default:
-        console.log("Unhandled event type:", event.type);
+        console.log("Unhandled event:", event.type);
     }
   } catch (err) {
     console.error("Handler error:", err);
