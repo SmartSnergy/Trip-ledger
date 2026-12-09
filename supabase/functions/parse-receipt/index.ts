@@ -263,8 +263,12 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("Authorization");
     if (!auth) return new Response("Unauthorized", { status: 401, headers: ch });
 
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (contentLength > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Payload too large" }), { status: 413, headers: ch });
+
     const { image_base64, media_type, custom_categories } = await req.json();
     if (!image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: ch });
+    if (image_base64.length > 12 * 1024 * 1024) return new Response(JSON.stringify({ error: "Image too large" }), { status: 413, headers: ch });
 
     const mt = media_type || "image/jpeg";
 

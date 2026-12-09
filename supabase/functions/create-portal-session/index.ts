@@ -45,9 +45,22 @@ Deno.serve(async (req) => {
 
   const { return_url } = await req.json().catch(() => ({}));
 
+  const ALLOWED_RETURN_ORIGINS = [
+    "https://smartsnergy.github.io",
+    "http://localhost:3000",
+    "http://127.0.0.1:5500",
+  ];
+  const safeReturnUrl = (() => {
+    if (!return_url) return "https://smartsnergy.github.io/Trip-ledger";
+    try {
+      const u = new URL(return_url);
+      return ALLOWED_RETURN_ORIGINS.some(o => return_url.startsWith(o)) ? return_url : "https://smartsnergy.github.io/Trip-ledger";
+    } catch { return "https://smartsnergy.github.io/Trip-ledger"; }
+  })();
+
   const session = await stripe.billingPortal.sessions.create({
     customer: sub.stripe_customer_id,
-    return_url: return_url || req.headers.get("origin") || "https://smartsnergy.github.io/Trip-ledger",
+    return_url: safeReturnUrl,
   });
 
   return new Response(
