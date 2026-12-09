@@ -762,7 +762,7 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
 <script>
 // ═══════════════════════════════════════════════════════════
@@ -842,10 +842,7 @@ function showScreen(id){
 }
 
 // ── Subscription helpers ──────────────────────────────────────────────────────
-const ADMIN_EMAILS = ["joshjohnson113@hotmail.com"];
-
 async function fetchSubscription(){
-  if(ADMIN_EMAILS.includes((currentUser.email||"").toLowerCase())) return { status:"active", plan:"admin", periodEnd: new Date("2099-01-01") };
   const { data, error } = await sbClient.from("subscriptions").select("*").eq("user_id",currentUser.id).maybeSingle();
   if(error) throw error;
   if(!data) return { status:"expired" }; // trigger hasn't fired yet — shouldn't happen
@@ -913,6 +910,9 @@ function wireUserMenu(btnId, dropId, manageId, signoutId){
   document.getElementById(signoutId).onclick = async () => {
     await sbClient.auth.signOut();
     currentUser = null; currentSub = null; currentTripId = null;
+    MEMBERS = []; receipts = [];
+    ["grid","memberList","settleTable","payments"].forEach(id=>{ const el=document.getElementById(id); if(el) el.innerHTML=""; });
+    localStorage.removeItem("tl_custom_cats"); localStorage.removeItem("tlg_last_trip");
     showScreen("screen-auth");
   };
 }
@@ -1198,7 +1198,7 @@ async function uploadReceiptPhoto(file){
 
 async function signedPhotoUrl(path){
   if(!path) return null;
-  if(path.startsWith("http")) return path; // legacy rows from before bucket went private
+  // Legacy full-URL rows are dropped; only signed-URL paths from our own bucket are trusted
   const{data,error}=await sbClient.storage.from("receipt-photos").createSignedUrl(path,3600);
   return error ? null : data.signedUrl;
 }
@@ -1374,7 +1374,7 @@ function openPanel(r){
     const attObj=Array.isArray(att)?{mode:"even",people:att}:att;
     const w=document.createElement("div"); w.style.padding="16px 22px";
     if(attObj.mode==="per_dish"){
-      let dishRows=(attObj.dishes||[]).map(d=>`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${esc(d.name)}</div><div class="cat">${(d.people||[]).map(id=>esc(memberName(id)||"?")).join(", ")}</div><div class="price">€${d.price.toFixed(2)}</div></div>`).join("");
+      let dishRows=(attObj.dishes||[]).map(d=>`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${esc(d.name)}</div><div class="cat">${(d.people||[]).map(id=>esc(memberName(id)||"?")).join(", ")}</div><div class="price">€${Number(d.price).toFixed(2)}</div></div>`).join("");
       w.innerHTML=`<div class="af-label" style="margin-top:0;">Dishes (per-dish split)</div>${dishRows}<div class="af-total"><span>Total</span><span>€${r.total.toFixed(2)}</span></div>`;
     } else {
       const people=attObj.people||[];
@@ -1398,7 +1398,7 @@ function openPanel(r){
     r.items.forEach((item,idx)=>{
       const row=document.createElement("div"); row.className="item-row";
       const tagMap={"vegan":"🌱","vegetarian":"🥦","contains_dairy":"🥛","contains_gluten":"🌾","contains_alcohol":"🍺"};
-      const tagHtml=(item.dietary_tags||[]).map(t=>tagMap[t]?`<span title="${t}" style="font-size:11px;">${tagMap[t]}</span>`:``).join(" ");
+      const tagHtml=(item.dietary_tags||[]).map(t=>Object.hasOwn(tagMap,t)?`<span title="${esc(t)}" style="font-size:11px;">${tagMap[t]}</span>`:``).join(" ");
       row.innerHTML=`<div><div class="name">${esc(item.name)} ${tagHtml}</div><div class="cat">${esc(item.category)}</div></div><div class="price">€${item.price.toFixed(2)}</div><div class="claim-row ${item.claimed_by?"is-claimed":""}"><select data-idx="${idx}"><option value="">— unclaimed —</option>${MEMBERS.map(m=>`<option value="${m.id}" ${item.claimed_by===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select><input type="number" step="0.01" placeholder="€ amount" value="${item.claimed_amount!=null?item.claimed_amount:""}"><span class="claimed-tag">✓ claimed</span></div>`;
       body.appendChild(row);
     });
@@ -1659,7 +1659,7 @@ function computeSettlement(){
   const credit={},debit={};
   MEMBERS.forEach(m=>{ credit[m.id]=0;debit[m.id]=0; });
   receipts.forEach(r=>{
-    if(r.payers&&r.payers.length>0){ r.payers.forEach(p=>{ if(p.member_id) credit[p.member_id]=(credit[p.member_id]||0)+p.amount; }); }
+    if(r.payers&&r.payers.length>0){ r.payers.forEach(p=>{ if(p.member_id) credit[p.member_id]=(credit[p.member_id]||0)+Number(p.amount); }); }
     else if(r.buyer_id){ credit[r.buyer_id]=(credit[r.buyer_id]||0)+r.total; }
     if(r.kind==="restaurant"){
       const att=r.attendees||[];
