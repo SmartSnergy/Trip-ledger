@@ -773,6 +773,39 @@ const errMsg = e => e?.message || (typeof e === "string" ? e : null) || "Unknown
 // HTML-escape user-supplied strings before inserting into innerHTML
 const esc = s => s == null ? "" : String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 
+// Sanitize free-text before writing to DB:
+//   - strips null bytes and ASCII control chars (0x00-0x1F except tab/newline)
+//   - trims whitespace
+//   - enforces max length (default 500 chars)
+// SQL injection is not possible via the Supabase JS client (parameterized API),
+// but this prevents oversized inputs, stored XSS, and garbage from the AI parser.
+function san(s, maxLen = 500) {
+  if (s == null) return "";
+  return String(s)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "") // strip control chars except \t \n
+    .trim()
+    .slice(0, maxLen);
+}
+// Validate a numeric field; returns null if not a finite number.
+function sanNum(v, { min = 0, max = 1_000_000 } = {}) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
+}
+// Validate a date string; returns null if not a valid YYYY-MM-DD.
+function sanDate(s) {
+  if (!s) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : s;
+}
+// Validate an email; returns null if obviously not an email.
+function sanEmail(s) {
+  if (!s) return null;
+  const e = san(s, 254);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
+}
+
 // Create these two Payment Links in your Stripe Dashboard, then paste the URLs here.
 // In each link's settings, set: Allow promotion codes → off, Collect billing address → auto
 // The app appends ?client_reference_id=USER_ID automatically so the webhook knows who paid.
@@ -1040,9 +1073,9 @@ async function renderTripsList(){
 document.getElementById("new-trip-btn").onclick = () => { document.getElementById("new-trip-form").style.display=""; document.getElementById("nt-name").focus(); };
 document.getElementById("nt-cancel").onclick = () => { document.getElementById("new-trip-form").style.display="none"; };
 document.getElementById("nt-save").onclick = async () => {
-  const name  = document.getElementById("nt-name").value.trim();
-  const start = document.getElementById("nt-start").value || null;
-  const end   = document.getElementById("nt-end").value || null;
+  const name  = san(document.getElementById("nt-name").value, 100);
+  const start = sanDate(document.getElementById("nt-start").value);
+  const end   = sanDate(document.getElementById("nt-end").value);
   if(!name){ alert("Enter a trip name."); return; }
   if(start && end && end < start){ alert("End date must be on or after start date."); return; }
   const btn = document.getElementById("nt-save");
@@ -1415,7 +1448,7 @@ function renderMembers(){
     };
     const emailInp=card.querySelector("[data-field=\"email\"]");
     emailInp.onblur=async()=>{
-      const v=emailInp.value.trim(); if(v===m.email) return;
+      const v=sanEmail(emailInp.value); if(v===m.email) return;
       m.email=v; await sbClient.from("members").update({email:v||null}).eq("id",m.id);
       if(v) syncFriend(m.name,v);
     };
@@ -1429,7 +1462,7 @@ function renderMembers(){
 }
 
 document.getElementById("trip-save").onclick=async()=>{
-  const s=document.getElementById("trip-start").value,e=document.getElementById("trip-end").value,name=document.getElementById("trip-name").value.trim();
+  const s=sanDate(document.getElementById("trip-start").value),e=sanDate(document.getElementById("trip-end").value),name=san(document.getElementById("trip-name").value,100);
   if(!s||!e){ alert("Pick both a first and last day."); return; }
   if(e<s){ alert("Last day must be on or after the first day."); return; }
   const{error}=await sbClient.from("trips").update({name,start_date:s,end_date:e}).eq("id",currentTripId);
@@ -1438,8 +1471,8 @@ document.getElementById("trip-save").onclick=async()=>{
 };
 
 document.getElementById("new-member-add").onclick=async()=>{
-  const inp=document.getElementById("new-member-name"),name=inp.value.trim();
-  const emailInp=document.getElementById("new-member-email"),email=emailInp.value.trim();
+  const inp=document.getElementById("new-member-name"),name=san(inp.value,80);
+  const emailInp=document.getElementById("new-member-email"),email=sanEmail(emailInp.value);
   if(!name){ alert("Enter a name."); return; }
   if(!TRIP_DATES.length){ alert("Save the trip dates first."); return; }
   if(MEMBERS.some(m=>m.name.toLowerCase()===name.toLowerCase())){ alert(name+" is already on the list."); return; }
@@ -1523,8 +1556,8 @@ function renderFriendsQuickAdd(){
 }
 
 document.getElementById("friend-add-btn").onclick=async()=>{
-  const n=document.getElementById("friend-name-input").value.trim();
-  const e=document.getElementById("friend-email-input").value.trim();
+  const n=san(document.getElementById("friend-name-input").value,80);
+  const e=sanEmail(document.getElementById("friend-email-input").value);
   if(!n){ alert("Enter a name."); return; }
   const{data,error}=await sbClient.from("friends").insert({owner_id:currentUser.id,name:n,email:e||null}).select().single();
   if(error){ alert("Couldn't save: "+errMsg(error));return; }
@@ -2292,37 +2325,42 @@ document.getElementById("af-cancel").onclick=closeAddPanel;
 document.getElementById("af-add-item").onclick=()=>{ afItems.push({n:"",qty:1,price:0,c:"Consumables"});afRenderItems(); };
 
 document.getElementById("af-save").onclick=async()=>{
-  const store=document.getElementById("af-store").value.trim();
+  const store=san(document.getElementById("af-store").value, 200);
   if(!store){ alert("Add a store or venue name."); return; }
-  const payersPayload=afPayers.filter(p=>p.memberId).map(p=>({member_id:p.memberId,amount:p.amount}));
+  const payersPayload=afPayers.filter(p=>p.memberId).map(p=>({member_id:p.memberId,amount:sanNum(p.amount,{min:0,max:1_000_000})}));
   const buyerId=payersPayload.length>0?payersPayload[0].member_id:null;
   let total,cleanItems=null,attendeesPayload=null,dateVal=null;
   if(afKind==="grocery"){
-    dateVal=document.getElementById("af-date").value||null;
-    cleanItems=afItems.filter(it=>it.n.trim()&&it.price!==0).map(it=>({name:it.qty>1?`${it.n} ×${it.qty}`:it.n,price:Math.round(it.qty*it.price*100)/100,category:it.c,dietary_tags:it.dietary_tags||[]}));
+    dateVal=sanDate(document.getElementById("af-date").value);
+    cleanItems=afItems.filter(it=>it.n.trim()&&it.price!==0).map(it=>({
+      name:san(it.qty>1?`${it.n} ×${it.qty}`:it.n, 200),
+      price:sanNum(it.qty*it.price,{min:-10_000,max:10_000}),
+      category:san(it.c,50),
+      dietary_tags:(it.dietary_tags||[]).slice(0,20).map(t=>san(t,50))
+    })).filter(it=>it.price!=null);
     if(!cleanItems.length){ alert("Add at least one item with a name and a price."); return; }
     total=Math.round(cleanItems.reduce((s,it)=>s+it.price,0)*100)/100;
   } else if(afKind==="restaurant"){
-    dateVal=document.getElementById("af-date").value||null;
+    dateVal=sanDate(document.getElementById("af-date").value);
     if(afRestaurantMode==="per_dish"){
-      const dishes=afDishes.filter(d=>d.name.trim()&&d.price>0);
+      const dishes=afDishes.filter(d=>d.name.trim()&&d.price>0).map(d=>({...d,name:san(d.name,200),price:sanNum(d.price,{min:0,max:10_000})}));
       if(!dishes.length){ alert("Add at least one dish with a name and price."); return; }
       const allPpl=[...new Set(dishes.flatMap(d=>d.people))];
       total=Math.round(dishes.reduce((s,d)=>s+(d.price||0),0)*100)/100;
       attendeesPayload={mode:"per_dish",people:allPpl,dishes};
     } else {
-      total=parseFloat(document.getElementById("af-restaurant-amount").value);
+      total=sanNum(document.getElementById("af-restaurant-amount").value,{min:0.01,max:1_000_000});
       if(!total||total<=0){ alert("Enter the bill amount."); return; }
       const ppl=Array.from(document.querySelectorAll("#af-attendees .attendee-chip input:checked")).map(cb=>cb.closest(".attendee-chip").dataset.id);
       if(!ppl.length){ alert("Select at least one person."); return; }
       attendeesPayload={mode:"even",people:ppl};
     }
   } else if(afKind==="accommodation"){
-    const checkin=document.getElementById("af-checkin").value||null;
-    const checkout=document.getElementById("af-checkout").value||null;
+    const checkin=sanDate(document.getElementById("af-checkin").value);
+    const checkout=sanDate(document.getElementById("af-checkout").value);
     if(!checkin||!checkout){ alert("Set both check-in and check-out dates."); return; }
     if(checkout<=checkin){ alert("Check-out must be after check-in."); return; }
-    total=parseFloat(document.getElementById("af-accommodation-amount").value);
+    total=sanNum(document.getElementById("af-accommodation-amount").value,{min:0.01,max:1_000_000});
     if(!total||total<=0){ alert("Enter the total accommodation cost."); return; }
     const ppl=Array.from(document.querySelectorAll("#af-acc-attendees .attendee-chip input:checked")).map(cb=>cb.closest(".attendee-chip").dataset.id);
     if(!ppl.length){ alert("Select at least one person who stayed."); return; }
