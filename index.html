@@ -770,6 +770,9 @@ const DEFAULT_SUPABASE_KEY = "sb_publishable_RG3IH0yiJ5jGn8-Y9_YDiA_QetQuz9U"; /
 // Safe error message extractor — works on Error, Supabase errors, strings, DOM events, anything
 const errMsg = e => e?.message || (typeof e === "string" ? e : null) || "Unknown error — please try again.";
 
+// HTML-escape user-supplied strings before inserting into innerHTML
+const esc = s => s == null ? "" : String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+
 // Create these two Payment Links in your Stripe Dashboard, then paste the URLs here.
 // In each link's settings, set: Allow promotion codes → off, Collect billing address → auto
 // The app appends ?client_reference_id=USER_ID automatically so the webhook knows who paid.
@@ -1136,7 +1139,15 @@ async function uploadReceiptPhoto(file){
   const path=`receipt-${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
   const{error}=await sbClient.storage.from("receipt-photos").upload(path,file,{upsert:false});
   if(error) throw error;
-  return sbClient.storage.from("receipt-photos").getPublicUrl(path).data.publicUrl;
+  // Return storage path; signed URLs generated at display time (bucket is private).
+  return path;
+}
+
+async function signedPhotoUrl(path){
+  if(!path) return null;
+  if(path.startsWith("http")) return path; // legacy rows from before bucket went private
+  const{data,error}=await sbClient.storage.from("receipt-photos").createSignedUrl(path,3600);
+  return error ? null : data.signedUrl;
 }
 
 let realtimeChannel=null;
@@ -1239,7 +1250,7 @@ function renderGrid(){
       const dc=cl===0?"":(cl<r.items.length?"partial":"done");
       sHtml=`<span class="dot ${dc}"></span>${cl?cl+" item(s) claimed":"nothing claimed yet"}`;
     }
-    card.innerHTML=`<span class="dup-badge">⚠ Duplicate</span><div class="rid">#${shortId(r.id)}</div><div class="store">${r.store}${r.photo_url?" 📷":""}</div><div class="date ${r.date?"":"unassigned"}">${r.date?fmtDate(r.date):"needs a date"}</div><div class="buyer">${buyerDisplay?"Paid by "+buyerDisplay:""}</div><div class="total">€${r.total.toFixed(2)}</div><div class="breakdown">${bHtml}</div><div class="claim-status">${sHtml}</div>`;
+    card.innerHTML=`<span class="dup-badge">⚠ Duplicate</span><div class="rid">#${shortId(r.id)}</div><div class="store">${esc(r.store)}${r.photo_url?" 📷":""}</div><div class="date ${r.date?"":"unassigned"}">${r.date?fmtDate(r.date):"needs a date"}</div><div class="buyer">${buyerDisplay?"Paid by "+esc(buyerDisplay):""}</div><div class="total">€${r.total.toFixed(2)}</div><div class="breakdown">${bHtml}</div><div class="claim-status">${sHtml}</div>`;
     card.onclick=()=>openPanel(r);
     grid.appendChild(card);
   });
@@ -1253,8 +1264,10 @@ let currentPanelReceiptId=null;
 
 function renderPhotoSlot(r){
   const img=document.getElementById("photoPreviewImg"),ph=document.getElementById("photoPlaceholder");
-  if(r.photo_url){ img.src=r.photo_url;img.style.display="block";ph.style.display="none"; }
-  else{ img.style.display="none";ph.style.display=""; }
+  if(r.photo_url){
+    img.style.display="block"; ph.style.display="none";
+    signedPhotoUrl(r.photo_url).then(url=>{ if(url) img.src=url; });
+  } else{ img.style.display="none"; ph.style.display=""; }
   const s=document.getElementById("photoUploadStatus"); s.textContent=""; s.className="scan-status";
 }
 
@@ -1390,7 +1403,7 @@ function renderMembers(){
   MEMBERS.forEach(m=>{
     const nights=TRIP_DATES.filter(d=>isPresent(m,d)).length,pct=TRIP_DATES.length?Math.round(nights/TRIP_DATES.length*100):0;
     const card=document.createElement("div"); card.className="member-card";
-    card.innerHTML=`<div class="member-top"><div class="member-name">${m.name}</div><div style="font-size:11.5px;color:var(--ink-soft);">${nights}/${TRIP_DATES.length} nights<button class="member-del" data-del="1">Remove</button></div></div><div class="member-controls"><div class="mc-group" style="flex:2;"><label>Email</label><input type="email" placeholder="their@email.com" value="${m.email||""}" data-field="email" style="width:100%;"></div></div><div class="member-controls"><div class="mc-group"><label>Arrive</label><input type="date" min="${TRIP_START}" max="${TRIP_END}" value="${m.arrive}" data-field="arrive"></div><div class="mc-group"><label>Depart</label><input type="date" min="${TRIP_START}" max="${TRIP_END}" value="${m.depart}" data-field="depart"></div><div class="mc-group"><label>Diet</label><select data-field="diet"><option value="meat" ${m.diet==="meat"?"selected":""}>Eats meat</option><option value="pescatarian" ${m.diet==="pescatarian"?"selected":""}>Pescatarian</option><option value="vegetarian" ${(m.diet==="vegetarian"||m.diet==="veggie")?"selected":""}>Vegetarian</option><option value="vegan" ${m.diet==="vegan"?"selected":""}>Vegan</option></select></div><div class="mc-group"><label>Alcohol</label><select data-field="drinks"><option value="true" ${m.drinks?"selected":""}>Yes</option><option value="false" ${!m.drinks?"selected":""}>No</option></select></div></div><div class="member-controls" style="margin-top:6px;"><div class="mc-group"><label style="white-space:nowrap;"><input type="checkbox" data-field="no_dairy" ${m.no_dairy?"checked":""}> No dairy</label></div><div class="mc-group"><label style="white-space:nowrap;"><input type="checkbox" data-field="no_gluten" ${m.no_gluten?"checked":""}> No gluten</label></div><div class="meal-toggle" style="flex:3;"><label><input type="checkbox" data-meal="breakfast" ${m.meals.breakfast?"checked":""}> Breakfast</label><label><input type="checkbox" data-meal="lunch" ${m.meals.lunch?"checked":""}> Lunch</label><label><input type="checkbox" data-meal="dinner" ${m.meals.dinner?"checked":""}> Dinner</label></div></div><div class="bar-track"><div class="bar-fill" style="left:0;width:${pct}%;"></div></div>`;
+    card.innerHTML=`<div class="member-top"><div class="member-name">${esc(m.name)}</div><div style="font-size:11.5px;color:var(--ink-soft);">${nights}/${TRIP_DATES.length} nights<button class="member-del" data-del="1">Remove</button></div></div><div class="member-controls"><div class="mc-group" style="flex:2;"><label>Email</label><input type="email" placeholder="their@email.com" value="${m.email||""}" data-field="email" style="width:100%;"></div></div><div class="member-controls"><div class="mc-group"><label>Arrive</label><input type="date" min="${TRIP_START}" max="${TRIP_END}" value="${m.arrive}" data-field="arrive"></div><div class="mc-group"><label>Depart</label><input type="date" min="${TRIP_START}" max="${TRIP_END}" value="${m.depart}" data-field="depart"></div><div class="mc-group"><label>Diet</label><select data-field="diet"><option value="meat" ${m.diet==="meat"?"selected":""}>Eats meat</option><option value="pescatarian" ${m.diet==="pescatarian"?"selected":""}>Pescatarian</option><option value="vegetarian" ${(m.diet==="vegetarian"||m.diet==="veggie")?"selected":""}>Vegetarian</option><option value="vegan" ${m.diet==="vegan"?"selected":""}>Vegan</option></select></div><div class="mc-group"><label>Alcohol</label><select data-field="drinks"><option value="true" ${m.drinks?"selected":""}>Yes</option><option value="false" ${!m.drinks?"selected":""}>No</option></select></div></div><div class="member-controls" style="margin-top:6px;"><div class="mc-group"><label style="white-space:nowrap;"><input type="checkbox" data-field="no_dairy" ${m.no_dairy?"checked":""}> No dairy</label></div><div class="mc-group"><label style="white-space:nowrap;"><input type="checkbox" data-field="no_gluten" ${m.no_gluten?"checked":""}> No gluten</label></div><div class="meal-toggle" style="flex:3;"><label><input type="checkbox" data-meal="breakfast" ${m.meals.breakfast?"checked":""}> Breakfast</label><label><input type="checkbox" data-meal="lunch" ${m.meals.lunch?"checked":""}> Lunch</label><label><input type="checkbox" data-meal="dinner" ${m.meals.dinner?"checked":""}> Dinner</label></div></div><div class="bar-track"><div class="bar-fill" style="left:0;width:${pct}%;"></div></div>`;
     card.querySelectorAll("input[type=date]").forEach(inp=>{ inp.onchange=async()=>{ m[inp.dataset.field]=inp.value;renderMembers();await sbClient.from("members").update({[inp.dataset.field==="arrive"?"arrive_date":"depart_date"]:inp.value}).eq("id",m.id); }; });
     card.querySelector("[data-del]").onclick=async()=>{
       const used=receipts.some(r=>r.buyer_id===m.id||(r.items||[]).some(i=>i.claimed_by===m.id)||(r.kind==="restaurant"&&(r.attendees||[]).includes(m.id))||(r.kind==="custom"&&(r.attendees||[]).some(a=>a.member_id===m.id)));
@@ -1466,9 +1479,9 @@ function renderFriendsTab(){
   FRIENDS.forEach(f=>{
     const row=document.createElement("div");
     row.style.cssText="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);";
-    row.innerHTML=`<div style="flex:1;"><div style="font-size:14px;font-weight:500;">${f.name}</div><div style="font-size:12px;color:var(--ink-soft);">${f.email||""}</div></div>
-      <button class="add-btn" style="padding:5px 10px;font-size:11px;" data-fadd="${f.id}">Add to trip</button>
-      <button style="background:none;border:none;color:var(--clay);cursor:pointer;font-size:12px;padding:4px 6px;" data-fdel="${f.id}">✕</button>`;
+    row.innerHTML=`<div style="flex:1;"><div style="font-size:14px;font-weight:500;">${esc(f.name)}</div><div style="font-size:12px;color:var(--ink-soft);">${esc(f.email||"")}</div></div>
+      <button class="add-btn" style="padding:5px 10px;font-size:11px;" data-fadd="${esc(f.id)}">Add to trip</button>
+      <button style="background:none;border:none;color:var(--clay);cursor:pointer;font-size:12px;padding:4px 6px;" data-fdel="${esc(f.id)}">✕</button>`;
     row.querySelector("[data-fadd]").onclick=async()=>{
       if(!currentTripId){ alert("Open a trip first."); return; }
       if(!TRIP_DATES.length){ alert("Save the trip dates first."); return; }
@@ -1646,7 +1659,7 @@ function simplifyDebts(net){
 function renderSettlement(){
   const{credit,debit,net}=computeSettlement();
   const tbody=document.querySelector("#settleTable tbody");tbody.innerHTML="";
-  MEMBERS.forEach(m=>{ const n=net[m.id];const tr=document.createElement("tr");tr.innerHTML=`<td>${m.name}</td><td>€${credit[m.id].toFixed(2)}</td><td>€${debit[m.id].toFixed(2)}</td><td class="${n>=0?"net-pos":"net-neg"}">${n>=0?"+":""}€${n.toFixed(2)}</td>`;tbody.appendChild(tr); });
+  MEMBERS.forEach(m=>{ const n=net[m.id];const tr=document.createElement("tr");tr.innerHTML=`<td>${esc(m.name)}</td><td>€${credit[m.id].toFixed(2)}</td><td>€${debit[m.id].toFixed(2)}</td><td class="${n>=0?"net-pos":"net-neg"}">${n>=0?"+":""}€${n.toFixed(2)}</td>`;tbody.appendChild(tr); });
   const payments=simplifyDebts(net),pdiv=document.getElementById("payments");pdiv.innerHTML="";
   if(!payments.length){ pdiv.innerHTML=`<div style="color:var(--ink-soft);font-size:13px;">Nothing to settle yet — claim a "Paid by" on at least one receipt.</div>`; }
   payments.forEach(p=>{ const row=document.createElement("div");row.className="payment";row.innerHTML=`<span>${memberName(p.from)}</span><span class="arrow">owes</span><span>${memberName(p.to)}</span><span class="amt">€${p.amount.toFixed(2)}</span>`;pdiv.appendChild(row); });

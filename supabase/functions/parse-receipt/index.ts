@@ -1,9 +1,19 @@
 import Anthropic from "npm:@anthropic-ai/sdk@0.30.0";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const ALLOWED_ORIGINS = [
+  "https://smartsnergy.github.io",
+  "http://localhost:3000",
+  "http://127.0.0.1:5500",
+];
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Vary": "Origin",
+  };
+}
 
 const client = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY")! });
 
@@ -245,14 +255,16 @@ const imageContent = (base64: string, mediaType: string) => ({
 });
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const origin = req.headers.get("Origin");
+  const ch = corsHeaders(origin);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: ch });
 
   try {
     const auth = req.headers.get("Authorization");
-    if (!auth) return new Response("Unauthorized", { status: 401, headers: corsHeaders });
+    if (!auth) return new Response("Unauthorized", { status: 401, headers: ch });
 
     const { image_base64, media_type, custom_categories } = await req.json();
-    if (!image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: corsHeaders });
+    if (!image_base64) return new Response(JSON.stringify({ error: "No image provided" }), { status: 400, headers: ch });
 
     const mt = media_type || "image/jpeg";
 
@@ -273,14 +285,17 @@ Deno.serve(async (req) => {
 
     // ── First pass: full parse ────────────────────────────────────────────────
     const firstResp = await client.messages.create({
-      model: "claude-haiku-5-5",
-      max_tokens: 4096,
+      model: "claude-sonnet-5-5",
+      max_tokens: 8192,
       system: systemContent as any,
       messages: [{
         role: "user",
         content: [
           imageContent(image_base64, mt),
-          { type: "text", text: "Parse this receipt and return the JSON." },
+          {
+            type: "text",
+            text: "Parse this receipt and return the JSON. IMPORTANT: Start from the very first item at the TOP of the receipt and work line by line to the bottom. Do not stop until you have listed every single item. Long receipts must be read completely — missing items at the top is a failure.",
+          },
         ],
       }],
     });
@@ -301,8 +316,8 @@ Deno.serve(async (req) => {
         .join("\n");
 
       const secondResp = await client.messages.create({
-        model: "claude-haiku-5-5",
-        max_tokens: 1024,
+        model: "claude-sonnet-5-5",
+        max_tokens: 4096,
         system: systemContent as any,
         messages: [{
           role: "user",
@@ -357,13 +372,13 @@ Otherwise return ONLY a JSON array (no wrapper object):
     }
 
     return new Response(JSON.stringify(parsed), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { ...ch, "Content-Type": "application/json" },
     });
   } catch (err) {
     console.error("parse-receipt error:", err);
-    return new Response(JSON.stringify({ error: String(err) }), {
+    return new Response(JSON.stringify({ error: "Internal error" }), {
       status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { ...ch, "Content-Type": "application/json" },
     });
   }
 });

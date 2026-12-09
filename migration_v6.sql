@@ -9,7 +9,7 @@ alter table trip_invites add column if not exists
 -- ── 2. Replace accept_trip_invite ─────────────────────────────────────────────
 -- Now enforces: (a) invite not expired, (b) caller email matches invited_email.
 create or replace function accept_trip_invite(p_token uuid)
-returns text language plpgsql security definer as $$
+returns text language plpgsql security definer set search_path = '' as $$
 declare
   v_invite      trip_invites%rowtype;
   v_caller_email text;
@@ -48,3 +48,54 @@ create index if not exists idx_line_items_receipt_id
 -- Photos are now served via signed URLs; existing public URLs stop working.
 -- Frontend must call supabase.storage.from('receipt-photos').createSignedUrl(path, 3600).
 update storage.buckets set public = false where id = 'receipt-photos';
+
+-- ── 5. Fix storage policies: require auth ─────────────────────────────────────
+-- Old photos_read had no auth check — anyone could read photos by guessing the path.
+drop policy if exists "photos_read" on storage.objects;
+create policy "photos_read" on storage.objects for select to authenticated
+  using (bucket_id = 'receipt-photos' and auth.uid() is not null);
+
+-- ── 6. Fix handle_new_user search_path (security definer hardening) ───────────
+create or replace function handle_new_user()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.subscriptions (user_id, status, trial_ends_at)
+  values (new.id, 'trial', now() + interval '3 days');
+  return new;
+end;
+$$;
+
+-- ── 7. Add TO authenticated to RLS policies ───────────────────────────────────
+-- This makes access control explicit: anon role gets nothing.
+drop policy if exists "trips_own"      on trips;
+drop policy if exists "members_own"    on members;
+drop policy if exists "receipts_own"   on receipts;
+drop policy if exists "line_items_own" on line_items;
+drop policy if exists "sub_read_own"   on subscriptions;
+
+create policy "trips_own" on trips for all to authenticated
+  using  ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "members_own" on members for all to authenticated
+  using  (exists (select 1 from public.trips where trips.id = trip_id and trips.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.trips where trips.id = trip_id and trips.user_id = (select auth.uid())));
+
+create policy "receipts_own" on receipts for all to authenticated
+  using  (exists (select 1 from public.trips where trips.id = trip_id and trips.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.trips where trips.id = trip_id and trips.user_id = (select auth.uid())));
+
+create policy "line_items_own" on line_items for all to authenticated
+  using (exists (
+    select 1 from public.receipts r
+    join public.trips t on t.id = r.trip_id
+    where r.id = receipt_id and t.user_id = (select auth.uid())
+  ))
+  with check (exists (
+    select 1 from public.receipts r
+    join public.trips t on t.id = r.trip_id
+    where r.id = receipt_id and t.user_id = (select auth.uid())
+  ));
+
+create policy "sub_read_own" on subscriptions for select to authenticated
+  using ((select auth.uid()) = user_id);
