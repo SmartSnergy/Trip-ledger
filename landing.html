@@ -454,6 +454,36 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
 .footer-links a:hover { color: var(--text); }
 .footer-copy { font-size: 12px; color: var(--subtle); }
 
+/* Food preference chips */
+.prefs-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+.pref-person { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--card-border); border-radius:50px; padding:5px 11px 5px 7px; }
+.pref-name { font-family:var(--fh); font-size:12px; font-weight:600; color:var(--text); }
+.diet-pill { font-size:10px; font-family:var(--fh); font-weight:600; padding:2px 8px; border-radius:50px; letter-spacing:0.03em; }
+.diet-pill.vegan { background:rgba(91,158,122,0.2); color:rgb(91,180,130); }
+.diet-pill.meat  { background:rgba(192,96,74,0.2);  color:rgb(210,110,88); }
+.diet-pill.fish  { background:rgba(90,158,191,0.2); color:rgb(90,170,210); }
+.diet-pill.all   { background:rgba(200,146,60,0.2); color:var(--accent-lt); }
+.diet-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; flex-shrink:0; }
+.diet-dot.vegan { background:rgb(91,180,130); }
+.diet-dot.meat  { background:rgb(210,110,88); }
+.diet-dot.fish  { background:rgb(90,170,210); }
+.diet-dot.all   { background:var(--accent); }
+
+/* Month tabs */
+.month-tabs { display:flex; gap:4px; margin-bottom:12px; }
+.mtab { font-family:var(--fh); font-size:11px; font-weight:600; padding:4px 12px; border-radius:50px; background:var(--card); border:1px solid var(--card-border); color:var(--muted); cursor:pointer; transition:background .2s,color .2s,border-color .2s; }
+.mtab.active { background:rgba(200,146,60,0.18); border-color:rgba(200,146,60,0.5); color:var(--accent); }
+
+/* Trip category rows */
+.trip-cats { display:flex; flex-direction:column; gap:5px; }
+.trip-cats.hidden { display:none; }
+.trip-cat { display:flex; align-items:center; gap:8px; padding:8px 10px; background:rgba(255,255,255,0.03); border-radius:8px; border:1px solid rgba(255,255,255,0.05); }
+.tc-icon { font-size:15px; flex-shrink:0; width:22px; text-align:center; }
+.tc-name { flex:1; font-family:var(--fh); font-size:12px; color:var(--text); font-weight:500; }
+.tc-amt { font-family:var(--fh); font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:36px; text-align:right; flex-shrink:0; }
+.tc-ppl { display:flex; gap:3px; flex-shrink:0; }
+.tc-ppl .ba { width:20px; height:20px; font-size:8px; }
+
 /* RESPONSIVE */
 @media (max-width: 900px) {
   .hero-inner, .demo-inner { grid-template-columns: 1fr; }
@@ -693,6 +723,14 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
             <div class="scen-icon">🥗</div>
             <div><h4>Dietary split</h4><p>Mixed group at a market: vegan, meat-eater, two sharing.</p></div>
           </div>
+          <div class="demo-scen" onclick="showDemo('prefs',this)">
+            <div class="scen-icon">🌿</div>
+            <div><h4>Food preferences</h4><p>Set each person's diet — items auto-assign to the right people.</p></div>
+          </div>
+          <div class="demo-scen" onclick="showDemo('breakdown',this)">
+            <div class="scen-icon">📅</div>
+            <div><h4>Full trip view</h4><p>Three months, five categories — who's in and who's not for every expense.</p></div>
+          </div>
         </div>
       </div>
       <div class="demo-visual" id="demoVisual">
@@ -738,6 +776,238 @@ footer { padding: 36px 0; border-top: 1px solid var(--card-border); background: 
             <div class="dsrow"><div class="dsname" style="color:#4a90b8">Tom</div><div class="dsbar-wrap"><div class="dsbar" style="background:#4a90b8;width:70%"></div></div><div class="dsamt">€32.85</div></div>
           </div>
         </div>
+        <!-- Food preferences panel -->
+        <div class="demo-panel" id="demo-prefs">
+          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:12px;">Preferences · Restaurant night</div>
+          <div class="prefs-row">
+            <div class="pref-person">
+              <div class="ba on" style="background:var(--split-a);width:26px;height:26px;font-size:11px;border:none;">A</div>
+              <div class="pref-name">Anna</div>
+              <div class="diet-pill vegan">🌿 Vegan</div>
+            </div>
+            <div class="pref-person">
+              <div class="ba on" style="background:var(--split-b);width:26px;height:26px;font-size:11px;border:none;">M</div>
+              <div class="pref-name">Marco</div>
+              <div class="diet-pill meat">🥩 Meat</div>
+            </div>
+            <div class="pref-person">
+              <div class="ba on" style="background:var(--split-c);width:26px;height:26px;font-size:11px;border:none;">J</div>
+              <div class="pref-name">Jana</div>
+              <div class="diet-pill fish">🐟 Pescatarian</div>
+            </div>
+            <div class="pref-person">
+              <div class="ba on" style="background:#4a90b8;width:26px;height:26px;font-size:11px;border:none;">T</div>
+              <div class="pref-name">Tom</div>
+              <div class="diet-pill meat">🥩 Meat</div>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--card-border);margin:4px 0 10px;"></div>
+          <div class="bill-row">
+            <div class="bill-item"><span class="diet-dot vegan"></span>Avocado &amp; grain bowl</div>
+            <div class="bill-price">€14.00</div>
+            <div class="bill-avatars">
+              <div class="ba on" style="background:var(--split-a)" title="Vegan ✓">A</div>
+              <div class="ba" style="background:var(--split-b)" title="Meat — excluded">M</div>
+              <div class="ba on" style="background:var(--split-c)" title="Pescatarian ✓">J</div>
+              <div class="ba" style="background:#4a90b8" title="Meat — excluded">T</div>
+            </div>
+          </div>
+          <div class="bill-row">
+            <div class="bill-item"><span class="diet-dot meat"></span>Beef tenderloin</div>
+            <div class="bill-price">€28.00</div>
+            <div class="bill-avatars">
+              <div class="ba" style="background:var(--split-a)" title="Vegan — excluded">A</div>
+              <div class="ba on" style="background:var(--split-b)" title="Meat ✓">M</div>
+              <div class="ba" style="background:var(--split-c)" title="Pescatarian — excluded">J</div>
+              <div class="ba on" style="background:#4a90b8" title="Meat ✓">T</div>
+            </div>
+          </div>
+          <div class="bill-row">
+            <div class="bill-item"><span class="diet-dot fish"></span>Sea bass fillet</div>
+            <div class="bill-price">€22.00</div>
+            <div class="bill-avatars">
+              <div class="ba" style="background:var(--split-a)" title="Vegan — excluded">A</div>
+              <div class="ba" style="background:var(--split-b)" title="Meat — excluded">M</div>
+              <div class="ba on" style="background:var(--split-c)" title="Pescatarian ✓">J</div>
+              <div class="ba" style="background:#4a90b8" title="Meat — excluded">T</div>
+            </div>
+          </div>
+          <div class="bill-row">
+            <div class="bill-item"><span class="diet-dot all"></span>Shared bread &amp; dips</div>
+            <div class="bill-price">€8.00</div>
+            <div class="bill-avatars">
+              <div class="ba on" style="background:var(--split-a)">A</div>
+              <div class="ba on" style="background:var(--split-b)">M</div>
+              <div class="ba on" style="background:var(--split-c)">J</div>
+              <div class="ba on" style="background:#4a90b8">T</div>
+            </div>
+          </div>
+          <div class="demo-total"><span>Auto-assigned by diet</span><span style="color:var(--accent-lt)">Zero overlap</span></div>
+          <div class="demo-splits" style="margin-top:10px;">
+            <div class="dsrow"><div class="dsname" style="color:var(--split-a)">Anna</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-a);width:30%"></div></div><div class="dsamt">€16.00</div></div>
+            <div class="dsrow"><div class="dsname" style="color:var(--split-b)">Marco</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-b);width:67%"></div></div><div class="dsamt">€32.00</div></div>
+            <div class="dsrow"><div class="dsname" style="color:var(--split-c)">Jana</div><div class="dsbar-wrap"><div class="dsbar" style="background:var(--split-c);width:71%"></div></div><div class="dsamt">€34.00</div></div>
+            <div class="dsrow"><div class="dsname" style="color:#4a90b8">Tom</div><div class="dsbar-wrap"><div class="dsbar" style="background:#4a90b8;width:60%"></div></div><div class="dsamt">€30.00</div></div>
+          </div>
+        </div>
+
+        <!-- Full trip breakdown panel -->
+        <div class="demo-panel" id="demo-breakdown">
+          <div style="font-family:var(--fh);font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Summer road trip · A M J T</div>
+          <div class="month-tabs">
+            <button class="mtab active" onclick="switchMonth('jul',this)">July</button>
+            <button class="mtab" onclick="switchMonth('aug',this)">August</button>
+            <button class="mtab" onclick="switchMonth('sep',this)">September</button>
+          </div>
+
+          <div class="trip-cats" id="trip-jul">
+            <div class="trip-cat">
+              <span class="tc-icon">🏠</span><span class="tc-name">Accommodation</span><span class="tc-amt">€420</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)" title="Jana joins Aug">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🛒</span><span class="tc-name">Groceries</span><span class="tc-amt">€138</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🍽️</span><span class="tc-name">Restaurants</span><span class="tc-amt">€210</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🎢</span><span class="tc-name">Activities</span><span class="tc-amt">€96</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba" style="background:var(--split-b)" title="Marco skipped">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🚂</span><span class="tc-name">Transport</span><span class="tc-amt">€64</span>
+              <div class="tc-ppl">
+                <div class="ba" style="background:var(--split-a)" title="Anna drove separately">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="demo-total" style="margin-top:10px;"><span>July total</span><span style="color:var(--accent-lt)">€928</span></div>
+          </div>
+
+          <div class="trip-cats hidden" id="trip-aug">
+            <div class="trip-cat">
+              <span class="tc-icon">🏠</span><span class="tc-name">Accommodation</span><span class="tc-amt">€560</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba on" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🛒</span><span class="tc-name">Groceries</span><span class="tc-amt">€190</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba on" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🍽️</span><span class="tc-name">Restaurants</span><span class="tc-amt">€340</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba on" style="background:var(--split-c)">J</div>
+                <div class="ba" style="background:#4a90b8" title="Tom left early">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🎢</span><span class="tc-name">Activities</span><span class="tc-amt">€156</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba on" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">⛽</span><span class="tc-name">Fuel</span><span class="tc-amt">€88</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba on" style="background:var(--split-c)">J</div>
+                <div class="ba on" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="demo-total" style="margin-top:10px;"><span>August total</span><span style="color:var(--accent-lt)">€1,334</span></div>
+          </div>
+
+          <div class="trip-cats hidden" id="trip-sep">
+            <div class="trip-cat">
+              <span class="tc-icon">🏠</span><span class="tc-name">Accommodation</span><span class="tc-amt">€210</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)" title="Jana left Aug">J</div>
+                <div class="ba" style="background:#4a90b8" title="Tom left Aug">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🛒</span><span class="tc-name">Groceries</span><span class="tc-amt">€74</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🍽️</span><span class="tc-name">Restaurants</span><span class="tc-amt">€98</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🎨</span><span class="tc-name">Museums &amp; culture</span><span class="tc-amt">€50</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="trip-cat">
+              <span class="tc-icon">🚂</span><span class="tc-name">Transport</span><span class="tc-amt">€110</span>
+              <div class="tc-ppl">
+                <div class="ba on" style="background:var(--split-a)">A</div>
+                <div class="ba on" style="background:var(--split-b)">M</div>
+                <div class="ba" style="background:var(--split-c)">J</div>
+                <div class="ba" style="background:#4a90b8">T</div>
+              </div>
+            </div>
+            <div class="demo-total" style="margin-top:10px;"><span>September total</span><span style="color:var(--accent-lt)">€542</span></div>
+          </div>
+        </div>
+
       </div>
     </div>
   </div>
@@ -863,6 +1133,16 @@ function showDemo(id,el){
   document.getElementById('demo-'+id).classList.add('active');
 }
 
+// MONTH TABS
+function switchMonth(m,el){
+  ['jul','aug','sep'].forEach(k=>{
+    const el2=document.getElementById('trip-'+k);
+    if(el2) el2.classList.toggle('hidden',k!==m);
+  });
+  el.closest('.month-tabs').querySelectorAll('.mtab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+}
+
 // CAROUSEL
 (function(){
   const track=document.getElementById('cTrack');
@@ -872,7 +1152,8 @@ function showDemo(id,el){
 
   function goTo(n){
     idx=(n+slides.length)%slides.length;
-    slides[idx].scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'});
+    const pad=parseFloat(getComputedStyle(track).paddingLeft)||24;
+    track.scrollTo({left:slides[idx].offsetLeft-pad,behavior:'smooth'});
     dots.forEach((d,i)=>d.classList.toggle('on',i===idx));
   }
 
