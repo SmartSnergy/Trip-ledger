@@ -270,8 +270,9 @@ Deno.serve(async (req) => {
     if (!caller) return new Response("Unauthorized", { status: 401, headers: ch });
 
     const sbAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data: sub } = await sbAdmin.from("subscriptions").select("status").eq("user_id", caller.id).single();
-    if (!sub || !["active", "trial"].includes(sub.status)) {
+    const { data: sub } = await sbAdmin.from("subscriptions").select("status, trial_ends_at").eq("user_id", caller.id).single();
+    const trialExpired = sub?.status === "trial" && sub.trial_ends_at && new Date(sub.trial_ends_at) < new Date();
+    if (!sub || !["active", "trial"].includes(sub.status) || trialExpired) {
       return new Response(JSON.stringify({ error: "Active subscription required" }), { status: 402, headers: { ...ch, "Content-Type": "application/json" } });
     }
 

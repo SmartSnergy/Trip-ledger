@@ -802,7 +802,8 @@ function sanDate(s) {
   if (!s) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const d = new Date(s);
-  return isNaN(d.getTime()) ? null : s;
+  // Round-trip check: V8 silently rolls "2025-02-30" over to March 2.
+  return isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? null : s;
 }
 // Validate an email; returns null if obviously not an email.
 function sanEmail(s) {
@@ -1059,7 +1060,7 @@ async function renderTripsList(){
       const dates = trip.start_date && trip.end_date ? fmtDate(trip.start_date)+" – "+fmtDate(trip.end_date) : "Dates not set";
       card.innerHTML = `
         <div class="trip-card-info">
-          <div class="trip-card-name">${trip.name}</div>
+          <div class="trip-card-name">${esc(trip.name)}</div>
           <div class="trip-card-dates">${dates}</div>
         </div>
         <button class="trip-card-del" title="Delete trip">✕</button>
@@ -1076,7 +1077,7 @@ async function renderTripsList(){
       listEl.appendChild(card);
     });
   } catch(err){
-    listEl.innerHTML = `<div style="color:var(--clay);font-size:13px;">Error: ${errMsg(err)}</div>`;
+    listEl.innerHTML = `<div style="color:var(--clay);font-size:13px;">Error: ${esc(errMsg(err))}</div>`;
   }
 }
 
@@ -1188,7 +1189,7 @@ async function uploadReceiptPhoto(file){
     "image/jpeg":"jpg","image/png":"png","image/webp":"webp",
     "image/heic":"heic","image/heif":"heic"
   }[file.type] || "jpg";
-  const path=`receipt-${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+  const path=`${currentUser.id}/receipt-${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
   const{error}=await sbClient.storage.from("receipt-photos").upload(path,file,{upsert:false});
   if(error) throw error;
   // Return storage path; signed URLs generated at display time (bucket is private).
@@ -1297,7 +1298,7 @@ function renderGrid(){
     else if(isC){ const n=(r.attendees||[]).length;bHtml=`<div class="brow"><span class="lbl"><span class="swatch" style="background:var(--slate);"></span>💰 Custom split</span><span class="amt">${n} people</span></div>`;sHtml=`<span class="dot done"></span>fixed per-person amounts`; }
     else{
       const totals=categoryTotals(r);
-      bHtml=Object.entries(totals).map(([c,a])=>`<div class="brow"><span class="lbl"><span class="swatch ${chipClass(c)}"></span>${c}</span><span class="amt">€${a.toFixed(2)}</span></div>`).join("");
+      bHtml=Object.entries(totals).map(([c,a])=>`<div class="brow"><span class="lbl"><span class="swatch ${chipClass(c)}"></span>${esc(c)}</span><span class="amt">€${a.toFixed(2)}</span></div>`).join("");
       const cl=r.items.filter(i=>i.claimed_by).length;
       const dc=cl===0?"":(cl<r.items.length?"partial":"done");
       sHtml=`<span class="dot ${dc}"></span>${cl?cl+" item(s) claimed":"nothing claimed yet"}`;
@@ -1361,26 +1362,26 @@ function openPanel(r){
     const perNight=r.total/totalNights;
     const w=document.createElement("div"); w.style.padding="16px 22px";
     let personRows="";
-    ppl.forEach(id=>{ const m=MEMBERS.find(x=>x.id===id);if(!m)return; const a=m.arrive>r.date?m.arrive:r.date,d=m.depart<checkout?m.depart:checkout;const n=dateDiffNights(a,d);personRows+=`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${m.name}</div><div class="cat">${n} night${n===1?"":"s"}</div><div class="price">€${(perNight*n).toFixed(2)}</div></div>`; });
+    ppl.forEach(id=>{ const m=MEMBERS.find(x=>x.id===id);if(!m)return; const a=m.arrive>r.date?m.arrive:r.date,d=m.depart<checkout?m.depart:checkout;const n=dateDiffNights(a,d);personRows+=`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${esc(m.name)}</div><div class="cat">${n} night${n===1?"":"s"}</div><div class="price">€${(perNight*n).toFixed(2)}</div></div>`; });
     w.innerHTML=`<div class="af-label" style="margin-top:0;">${totalNights} night${totalNights===1?"":"s"} · €${perNight.toFixed(2)}/night</div>${personRows}<div class="af-total"><span>Total</span><span>€${r.total.toFixed(2)}</span></div>`;
     body.appendChild(w);
   } else if(isC){
     const w=document.createElement("div"); w.style.padding="16px 22px";
-    w.innerHTML=`<div class="af-label" style="margin-top:0;">Fixed per-person amounts</div>`+(r.attendees||[]).map(s=>`<div class="item-row" style="grid-template-columns:1fr auto;"><div class="name">${memberName(s.member_id)||"Unknown"}</div><div class="price">€${Number(s.amount).toFixed(2)}</div></div>`).join("")+`<div class="af-total"><span>Total</span><span>€${r.total.toFixed(2)}</span></div>`;
+    w.innerHTML=`<div class="af-label" style="margin-top:0;">Fixed per-person amounts</div>`+(r.attendees||[]).map(s=>`<div class="item-row" style="grid-template-columns:1fr auto;"><div class="name">${esc(memberName(s.member_id)||"Unknown")}</div><div class="price">€${Number(s.amount).toFixed(2)}</div></div>`).join("")+`<div class="af-total"><span>Total</span><span>€${r.total.toFixed(2)}</span></div>`;
     body.appendChild(w);
   } else if(isR){
     const att=r.attendees||[];
     const attObj=Array.isArray(att)?{mode:"even",people:att}:att;
     const w=document.createElement("div"); w.style.padding="16px 22px";
     if(attObj.mode==="per_dish"){
-      let dishRows=(attObj.dishes||[]).map(d=>`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${d.name}</div><div class="cat">${(d.people||[]).map(id=>memberName(id)||"?").join(", ")}</div><div class="price">€${d.price.toFixed(2)}</div></div>`).join("");
+      let dishRows=(attObj.dishes||[]).map(d=>`<div class="item-row" style="grid-template-columns:1fr auto auto;gap:8px;"><div class="name">${esc(d.name)}</div><div class="cat">${(d.people||[]).map(id=>esc(memberName(id)||"?")).join(", ")}</div><div class="price">€${d.price.toFixed(2)}</div></div>`).join("");
       w.innerHTML=`<div class="af-label" style="margin-top:0;">Dishes (per-dish split)</div>${dishRows}<div class="af-total"><span>Total</span><span>€${r.total.toFixed(2)}</span></div>`;
     } else {
       const people=attObj.people||[];
       w.innerHTML=`<div class="af-label" style="margin-top:0;">Who was there?</div><div class="attendee-list" id="pAttendees"></div>`;
       body.appendChild(w);
       const aw=document.getElementById("pAttendees");
-      aw.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip ${people.includes(m.id)?"checked":""}" data-id="${m.id}"><input type="checkbox" ${people.includes(m.id)?"checked":""}>${m.name}</label>`).join("");
+      aw.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip ${people.includes(m.id)?"checked":""}" data-id="${m.id}"><input type="checkbox" ${people.includes(m.id)?"checked":""}>${esc(m.name)}</label>`).join("");
       aw.querySelectorAll(".attendee-chip").forEach(chip=>{
         chip.onclick=async(e)=>{
           e.preventDefault();const cb=chip.querySelector("input");cb.checked=!cb.checked;chip.classList.toggle("checked",cb.checked);
@@ -1398,7 +1399,7 @@ function openPanel(r){
       const row=document.createElement("div"); row.className="item-row";
       const tagMap={"vegan":"🌱","vegetarian":"🥦","contains_dairy":"🥛","contains_gluten":"🌾","contains_alcohol":"🍺"};
       const tagHtml=(item.dietary_tags||[]).map(t=>tagMap[t]?`<span title="${t}" style="font-size:11px;">${tagMap[t]}</span>`:``).join(" ");
-      row.innerHTML=`<div><div class="name">${item.name} ${tagHtml}</div><div class="cat">${item.category}</div></div><div class="price">€${item.price.toFixed(2)}</div><div class="claim-row ${item.claimed_by?"is-claimed":""}"><select data-idx="${idx}"><option value="">— unclaimed —</option>${MEMBERS.map(m=>`<option value="${m.id}" ${item.claimed_by===m.id?"selected":""}>${m.name}</option>`).join("")}</select><input type="number" step="0.01" placeholder="€ amount" value="${item.claimed_amount!=null?item.claimed_amount:""}"><span class="claimed-tag">✓ claimed</span></div>`;
+      row.innerHTML=`<div><div class="name">${esc(item.name)} ${tagHtml}</div><div class="cat">${esc(item.category)}</div></div><div class="price">€${item.price.toFixed(2)}</div><div class="claim-row ${item.claimed_by?"is-claimed":""}"><select data-idx="${idx}"><option value="">— unclaimed —</option>${MEMBERS.map(m=>`<option value="${m.id}" ${item.claimed_by===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select><input type="number" step="0.01" placeholder="€ amount" value="${item.claimed_amount!=null?item.claimed_amount:""}"><span class="claimed-tag">✓ claimed</span></div>`;
       body.appendChild(row);
     });
     body.querySelectorAll("select,input").forEach(el=>el.addEventListener("change",()=>updateClaim(r)));
@@ -1440,7 +1441,7 @@ function updateFooter(r){
   document.getElementById("fTotal").textContent="€"+r.total.toFixed(2);
   document.getElementById("fClaimed").textContent="€"+cl.toFixed(2);
   document.getElementById("fRemaining").textContent="€"+(r.total-cl).toFixed(2);
-  document.getElementById("fBreakdown").innerHTML=Object.entries(categoryTotals(r)).map(([c,a])=>`<div class="brow"><span class="lbl"><span class="swatch ${chipClass(c)}"></span>${c}</span><span class="amt">€${a.toFixed(2)}</span></div>`).join("");
+  document.getElementById("fBreakdown").innerHTML=Object.entries(categoryTotals(r)).map(([c,a])=>`<div class="brow"><span class="lbl"><span class="swatch ${chipClass(c)}"></span>${esc(c)}</span><span class="amt">€${a.toFixed(2)}</span></div>`).join("");
 }
 function closePanel(){ overlay.classList.remove("open");panel.classList.remove("open");currentPanelReceiptId=null; }
 
@@ -1714,7 +1715,7 @@ function renderSettlement(){
   MEMBERS.forEach(m=>{ const n=net[m.id];const tr=document.createElement("tr");tr.innerHTML=`<td>${esc(m.name)}</td><td>€${credit[m.id].toFixed(2)}</td><td>€${debit[m.id].toFixed(2)}</td><td class="${n>=0?"net-pos":"net-neg"}">${n>=0?"+":""}€${n.toFixed(2)}</td>`;tbody.appendChild(tr); });
   const payments=simplifyDebts(net),pdiv=document.getElementById("payments");pdiv.innerHTML="";
   if(!payments.length){ pdiv.innerHTML=`<div style="color:var(--ink-soft);font-size:13px;">Nothing to settle yet — claim a "Paid by" on at least one receipt.</div>`; }
-  payments.forEach(p=>{ const row=document.createElement("div");row.className="payment";row.innerHTML=`<span>${memberName(p.from)}</span><span class="arrow">owes</span><span>${memberName(p.to)}</span><span class="amt">€${p.amount.toFixed(2)}</span>`;pdiv.appendChild(row); });
+  payments.forEach(p=>{ const row=document.createElement("div");row.className="payment";row.innerHTML=`<span>${esc(memberName(p.from))}</span><span class="arrow">owes</span><span>${esc(memberName(p.to))}</span><span class="amt">€${p.amount.toFixed(2)}</span>`;pdiv.appendChild(row); });
   const tn=Object.values(net).reduce((s,v)=>s+v,0);
   if(Math.abs(tn)>0.02){ const w=document.createElement("div");w.style.cssText="margin-top:10px;font-size:12px;color:var(--clay);";w.textContent=`Heads up: balances are off by €${tn.toFixed(2)} — check claimed amounts that don't match actual prices.`;pdiv.appendChild(w); }
 }
@@ -1771,7 +1772,7 @@ function renderCustomCats(){
     const row=document.createElement("div");
     row.style.cssText="display:flex;align-items:center;gap:8px;margin-bottom:6px;";
     row.innerHTML=`<input type="checkbox" id="cc${idx}" ${cat.enabled!==false?"checked":""} style="flex-shrink:0;cursor:pointer;">
-      <label for="cc${idx}" style="flex:1;font-size:13px;cursor:pointer;" title="${cat.description||""}">${cat.name}${cat.description?` <span style="color:var(--ink-soft);font-size:11px;">— ${cat.description}</span>`:""}</label>
+      <label for="cc${idx}" style="flex:1;font-size:13px;cursor:pointer;" title="${esc(cat.description||"")}">${esc(cat.name)}${cat.description?` <span style="color:var(--ink-soft);font-size:11px;">— ${esc(cat.description)}</span>`:""}</label>
       <button type="button" data-rmi="${idx}" style="font-size:11px;color:var(--clay);background:none;border:none;cursor:pointer;padding:2px 4px;flex-shrink:0;">✕</button>`;
     row.querySelector("input").onchange=e=>{ customCats[idx].enabled=e.target.checked; saveCustomCats(); };
     row.querySelector("[data-rmi]").onclick=()=>{ customCats.splice(idx,1); saveCustomCats(); renderCustomCats(); };
@@ -2041,7 +2042,7 @@ function renderAfPayers(){
   activePayers.forEach(p=>{
     const m=MEMBERS.find(m=>m.id===p.memberId); if(!m) return;
     const tag=document.createElement("span"); tag.className="payer-tag";
-    tag.innerHTML=`${m.name}<button type="button" class="rm-tag" aria-label="Remove ${m.name}">×</button>`;
+    tag.innerHTML=`${esc(m.name)}<button type="button" class="rm-tag" aria-label="Remove ${esc(m.name)}">×</button>`;
     tag.querySelector(".rm-tag").onclick=()=>{
       afPayers=afPayers.filter(p2=>p2.memberId!==p.memberId);
       renderAfPayers();
@@ -2051,7 +2052,7 @@ function renderAfPayers(){
 
   // Rebuild dropdown with only unselected members
   selectEl.innerHTML=`<option value="">+ add person…</option>`+
-    MEMBERS.filter(m=>!selectedIds.has(m.id)).map(m=>`<option value="${m.id}">${m.name}</option>`).join("");
+    MEMBERS.filter(m=>!selectedIds.has(m.id)).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");
   selectEl.style.display=selectedIds.size>=MEMBERS.length?"none":"";
 
   // Single payer — auto-set amount to total
@@ -2086,7 +2087,7 @@ function renderAfPayers(){
       const m=MEMBERS.find(m=>m.id===p.memberId); if(!m) return;
       const pct=total>0?Math.round(p.amount/total*1000)/10:0;
       const row=document.createElement("div"); row.className="split-row";
-      row.innerHTML=`<span style="font-size:13px;">${m.name}</span><div class="split-row-pct"><input type="number" min="0" max="100" step="0.1" value="${pct}"><span style="font-size:12px;color:var(--ink-soft);">%</span></div>`;
+      row.innerHTML=`<span style="font-size:13px;">${esc(m.name)}</span><div class="split-row-pct"><input type="number" min="0" max="100" step="0.1" value="${pct}"><span style="font-size:12px;color:var(--ink-soft);">%</span></div>`;
       row.querySelector("input").oninput=e=>{
         const newPct=parseFloat(e.target.value)||0;
         p.amount=Math.round(total*newPct/100*100)/100;
@@ -2159,12 +2160,12 @@ function renderPanelPayers(r){
   activePayers.forEach(p=>{
     const m=MEMBERS.find(m=>m.id===p.memberId); if(!m) return;
     const tag=document.createElement("span"); tag.className="payer-tag";
-    tag.innerHTML=`${m.name}<button type="button" class="rm-tag" aria-label="Remove ${m.name}">×</button>`;
+    tag.innerHTML=`${esc(m.name)}<button type="button" class="rm-tag" aria-label="Remove ${esc(m.name)}">×</button>`;
     tag.querySelector(".rm-tag").onclick=async()=>{ panelPayers=panelPayers.filter(p2=>p2.memberId!==p.memberId); await savePanelPayers(r); renderPanelPayers(r); };
     tagsEl.appendChild(tag);
   });
 
-  selectEl.innerHTML=`<option value="">+ add person…</option>`+MEMBERS.filter(m=>!selectedIds.has(m.id)).map(m=>`<option value="${m.id}">${m.name}</option>`).join("");
+  selectEl.innerHTML=`<option value="">+ add person…</option>`+MEMBERS.filter(m=>!selectedIds.has(m.id)).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");
   selectEl.style.display=selectedIds.size>=MEMBERS.length?"none":"";
   selectEl.onchange=async function(){
     const mid=this.value; if(!mid) return;
@@ -2201,7 +2202,7 @@ function renderPanelPayers(r){
       const m=MEMBERS.find(m=>m.id===p.memberId); if(!m) return;
       const pct=total>0?Math.round(p.amount/total*1000)/10:0;
       const row=document.createElement("div"); row.className="split-row";
-      row.innerHTML=`<span style="font-size:12px;">${m.name}</span><div class="split-row-pct"><input type="number" min="0" max="100" step="0.1" value="${pct}"><span style="font-size:12px;color:var(--ink-soft);">%</span></div>`;
+      row.innerHTML=`<span style="font-size:12px;">${esc(m.name)}</span><div class="split-row-pct"><input type="number" min="0" max="100" step="0.1" value="${pct}"><span style="font-size:12px;color:var(--ink-soft);">%</span></div>`;
       row.querySelector("input").onchange=async e=>{
         const newPct=parseFloat(e.target.value)||0;
         p.amount=Math.round(total*newPct/100*100)/100;
@@ -2225,7 +2226,7 @@ function afRenderItems(){
   const wrap=document.getElementById("af-items");wrap.innerHTML="";
   afItems.forEach((it,idx)=>{
     const row=document.createElement("div");row.className="item-build-row"+(it.qty>1?" qty-multi":"");
-    row.innerHTML=`<input type="text" placeholder="Item name" value="${it.n}" data-f="n"><input type="number" min="1" step="1" placeholder="Qty" value="${it.qty}" data-f="qty" title="${it.qty>1?'qty > 1 — verify against receipt':''}"><input type="number" min="0" step="0.01" placeholder="€ ea" value="${it.price}" data-f="price"><select data-f="c">${allCats().map(c=>`<option ${it.c===c?"selected":""}>${c}</option>`).join("")}</select><button class="rm" data-rm="${idx}">✕</button>`;
+    row.innerHTML=`<input type="text" placeholder="Item name" value="${esc(it.n)}" data-f="n"><input type="number" min="1" step="1" placeholder="Qty" value="${it.qty}" data-f="qty" title="${it.qty>1?'qty > 1 — verify against receipt':''}"><input type="number" min="0" step="0.01" placeholder="€ ea" value="${it.price}" data-f="price"><select data-f="c">${allCats().map(c=>`<option ${it.c===c?"selected":""}>${esc(c)}</option>`).join("")}</select><button class="rm" data-rm="${idx}">✕</button>`;
     row.querySelectorAll("[data-f]").forEach(el=>{ const h=()=>{ const f=el.dataset.f;afItems[idx][f]=(f==="qty"||f==="price")?parseFloat(el.value)||0:el.value;afUpdateTotal(); };el.addEventListener("input",h);el.addEventListener("change",h); });
     row.querySelector("[data-rm]").onclick=()=>{ afItems.splice(idx,1);afRenderItems();afUpdateTotal(); };
     wrap.appendChild(row);
@@ -2234,7 +2235,7 @@ function afRenderItems(){
 
 function afRenderAttendees(){
   const wrap=document.getElementById("af-attendees");
-  wrap.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip" data-id="${m.id}"><input type="checkbox">${m.name}</label>`).join("");
+  wrap.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip" data-id="${m.id}"><input type="checkbox">${esc(m.name)}</label>`).join("");
   wrap.querySelectorAll(".attendee-chip").forEach(chip=>{ chip.onclick=e=>{ e.preventDefault();const cb=chip.querySelector("input");cb.checked=!cb.checked;chip.classList.toggle("checked",cb.checked); }; });
 }
 
@@ -2247,7 +2248,7 @@ function afRenderDishes(){
   const wrap=document.getElementById("af-dishes");wrap.innerHTML="";
   afDishes.forEach((d,idx)=>{
     const row=document.createElement("div");row.className="item-build-row";
-    row.innerHTML=`<input type="text" placeholder="Dish name" value="${d.name}" data-f="name"><input type="number" min="0" step="0.01" placeholder="€" value="${d.price||""}" data-f="price"><div class="attendee-list" style="flex:2;min-width:0;">${MEMBERS.map(m=>`<label class="attendee-chip${d.people.includes(m.id)?" checked":""}" style="font-size:11px;padding:3px 8px;" data-id="${m.id}"><input type="checkbox" ${d.people.includes(m.id)?"checked":""}>${m.name}</label>`).join("")}</div><button class="rm" data-rm="${idx}">✕</button>`;
+    row.innerHTML=`<input type="text" placeholder="Dish name" value="${esc(d.name)}" data-f="name"><input type="number" min="0" step="0.01" placeholder="€" value="${d.price||""}" data-f="price"><div class="attendee-list" style="flex:2;min-width:0;">${MEMBERS.map(m=>`<label class="attendee-chip${d.people.includes(m.id)?" checked":""}" style="font-size:11px;padding:3px 8px;" data-id="${m.id}"><input type="checkbox" ${d.people.includes(m.id)?"checked":""}>${esc(m.name)}</label>`).join("")}</div><button class="rm" data-rm="${idx}">✕</button>`;
     row.querySelector("[data-f='name']").addEventListener("input",e=>{ afDishes[idx].name=e.target.value;afUpdateTotal(); });
     row.querySelector("[data-f='price']").addEventListener("input",e=>{ afDishes[idx].price=parseFloat(e.target.value)||0;afUpdateTotal(); });
     row.querySelectorAll(".attendee-chip").forEach(chip=>{ chip.onclick=e=>{ e.preventDefault();const cb=chip.querySelector("input");cb.checked=!cb.checked;chip.classList.toggle("checked",cb.checked);afDishes[idx].people=Array.from(row.querySelectorAll(".attendee-chip input:checked")).map(i=>i.closest(".attendee-chip").dataset.id); }; });
@@ -2304,7 +2305,7 @@ document.getElementById("af-acc-select-all").onclick=()=>{ document.querySelecto
 
 function afRenderAccAttendees(){
   const wrap=document.getElementById("af-acc-attendees");
-  wrap.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip" data-id="${m.id}"><input type="checkbox">${m.name}</label>`).join("");
+  wrap.innerHTML=MEMBERS.map(m=>`<label class="attendee-chip" data-id="${m.id}"><input type="checkbox">${esc(m.name)}</label>`).join("");
   wrap.querySelectorAll(".attendee-chip").forEach(chip=>{ chip.onclick=e=>{ e.preventDefault();const cb=chip.querySelector("input");cb.checked=!cb.checked;chip.classList.toggle("checked",cb.checked); }; });
 }
 
