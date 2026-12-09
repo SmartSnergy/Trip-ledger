@@ -13,6 +13,7 @@ create table if not exists friends (
   created_at timestamptz default now()
 );
 alter table friends enable row level security;
+drop policy if exists "friends_own" on friends;
 create policy "friends_own" on friends for all
   using  (auth.uid() = owner_id)
   with check (auth.uid() = owner_id);
@@ -29,24 +30,24 @@ create table if not exists trip_invites (
   created_at       timestamptz default now()
 );
 alter table trip_invites enable row level security;
--- Trip owner can manage invites for their trips
+drop policy if exists "invites_owner" on trip_invites;
 create policy "invites_owner" on trip_invites for all
   using  (exists (select 1 from trips t where t.id = trip_id and t.user_id = auth.uid()))
   with check (exists (select 1 from trips t where t.id = trip_id and t.user_id = auth.uid()));
--- Invited user can see invites they own
+drop policy if exists "invites_self_read" on trip_invites;
 create policy "invites_self_read" on trip_invites for select
   using (invited_user_id = auth.uid());
 
--- ── 4. RPC: accept an invite by token (security definer so any authed user can call it) ──
+-- ── 4. RPC: accept an invite by token ────────────────────────────────────────
 create or replace function accept_trip_invite(p_token uuid)
-returns text language plpgsql security definer as $$
+returns text language plpgsql security definer set search_path = '' as $$
 declare
-  v_invite trip_invites%rowtype;
+  v_status text;
 begin
-  select * into v_invite from trip_invites where invite_token = p_token;
+  select status into v_status from public.trip_invites where invite_token = p_token;
   if not found then return 'not_found'; end if;
-  if v_invite.status = 'accepted' then return 'already_accepted'; end if;
-  update trip_invites
+  if v_status = 'accepted' then return 'already_accepted'; end if;
+  update public.trip_invites
      set status = 'accepted', invited_user_id = auth.uid()
    where invite_token = p_token;
   return 'ok';
@@ -54,14 +55,17 @@ end;
 $$;
 
 -- ── 5. Update trips RLS — allow invited users to read trips ──────────────────
--- Drop old combined policy and replace with separate read/write
-drop policy if exists "trips_own" on trips;
+drop policy if exists "trips_own"    on trips;
+drop policy if exists "trips_read"   on trips;
+drop policy if exists "trips_insert" on trips;
+drop policy if exists "trips_update" on trips;
+drop policy if exists "trips_delete" on trips;
 
 create policy "trips_read" on trips for select
   using (
     auth.uid() = user_id
     or exists (
-      select 1 from trip_invites ti
+      select 1 from public.trip_invites ti
       where ti.trip_id = id
         and ti.invited_user_id = auth.uid()
         and ti.status = 'accepted'
@@ -72,73 +76,76 @@ create policy "trips_update" on trips for update using (auth.uid() = user_id);
 create policy "trips_delete" on trips for delete using (auth.uid() = user_id);
 
 -- ── 6. Members RLS — allow shared users to read/write ────────────────────────
-drop policy if exists "members_own" on members;
+drop policy if exists "members_own"    on members;
+drop policy if exists "members_access" on members;
 
 create policy "members_access" on members for all
   using (exists (
-    select 1 from trips t where t.id = trip_id and (
+    select 1 from public.trips t where t.id = trip_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )
   ))
   with check (exists (
-    select 1 from trips t where t.id = trip_id and (
+    select 1 from public.trips t where t.id = trip_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )
   ));
 
 -- ── 7. Receipts RLS — allow shared users to read/write ───────────────────────
-drop policy if exists "receipts_own" on receipts;
+drop policy if exists "receipts_own"    on receipts;
+drop policy if exists "receipts_access" on receipts;
 
 create policy "receipts_access" on receipts for all
   using (exists (
-    select 1 from trips t where t.id = trip_id and (
+    select 1 from public.trips t where t.id = trip_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )
   ))
   with check (exists (
-    select 1 from trips t where t.id = trip_id and (
+    select 1 from public.trips t where t.id = trip_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )
   ));
 
 -- ── 8. Line items RLS — allow shared users to read/write ─────────────────────
-drop policy if exists "line_items_own" on line_items;
+drop policy if exists "line_items_own"    on line_items;
+drop policy if exists "line_items_access" on line_items;
 
 create policy "line_items_access" on line_items for all
   using (exists (
-    select 1 from receipts r
-    join trips t on t.id = r.trip_id
+    select 1 from public.receipts r
+    join public.trips t on t.id = r.trip_id
     where r.id = receipt_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )
   ))
   with check (exists (
-    select 1 from receipts r
-    join trips t on t.id = r.trip_id
+    select 1 from public.receipts r
+    join public.trips t on t.id = r.trip_id
     where r.id = receipt_id and (
       t.user_id = auth.uid()
       or exists (
-        select 1 from trip_invites ti
+        select 1 from public.trip_invites ti
         where ti.trip_id = t.id and ti.invited_user_id = auth.uid() and ti.status = 'accepted'
       )
     )

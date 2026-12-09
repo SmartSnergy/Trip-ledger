@@ -11,18 +11,22 @@ alter table trip_invites add column if not exists
 create or replace function accept_trip_invite(p_token uuid)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
-  v_invite      trip_invites%rowtype;
-  v_caller_email text;
+  v_status       text;
+  v_expires_at   timestamptz;
+  v_invited_email text;
+  v_caller_email  text;
 begin
-  select * into v_invite from trip_invites where invite_token = p_token;
+  select status, expires_at, invited_email
+    into v_status, v_expires_at, v_invited_email
+    from public.trip_invites where invite_token = p_token;
   if not found then return 'not_found'; end if;
-  if v_invite.status = 'accepted' then return 'already_accepted'; end if;
-  if v_invite.expires_at is not null and v_invite.expires_at < now() then return 'expired'; end if;
+  if v_status = 'accepted' then return 'already_accepted'; end if;
+  if v_expires_at is not null and v_expires_at < now() then return 'expired'; end if;
 
   -- If targeted at a specific email, the caller must match it.
-  if v_invite.invited_email is not null then
+  if v_invited_email is not null then
     select email into v_caller_email from auth.users where id = auth.uid();
-    if lower(coalesce(v_caller_email,'')) != lower(v_invite.invited_email) then
+    if lower(coalesce(v_caller_email,'')) != lower(v_invited_email) then
       return 'wrong_user';
     end if;
   end if;
