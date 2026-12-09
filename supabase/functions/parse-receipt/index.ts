@@ -263,6 +263,18 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("Authorization");
     if (!auth) return new Response("Unauthorized", { status: 401, headers: ch });
 
+    // Check subscription — only active/trial users may call the AI endpoint.
+    const { createClient } = await import("npm:@supabase/supabase-js@2");
+    const sbUser = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+    const { data: { user: caller } } = await sbUser.auth.getUser();
+    if (!caller) return new Response("Unauthorized", { status: 401, headers: ch });
+
+    const sbAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: sub } = await sbAdmin.from("subscriptions").select("status").eq("user_id", caller.id).single();
+    if (!sub || !["active", "trial"].includes(sub.status)) {
+      return new Response(JSON.stringify({ error: "Active subscription required" }), { status: 402, headers: { ...ch, "Content-Type": "application/json" } });
+    }
+
     const contentLength = Number(req.headers.get("content-length") || 0);
     if (contentLength > 15 * 1024 * 1024) return new Response(JSON.stringify({ error: "Payload too large" }), { status: 413, headers: ch });
 

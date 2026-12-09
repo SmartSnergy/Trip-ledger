@@ -46,6 +46,13 @@ Deno.serve(async (req) => {
 
   console.log("Stripe event:", event.type);
 
+  // Volume alert: warn if same event type fires >20 times in a minute within this instance.
+  // shortcut: resets on cold start; good enough to catch Stripe retry storms.
+  const bucket = `evt:${event.type}:${Math.floor(Date.now() / 60000)}`;
+  const g = globalThis as Record<string, number>;
+  g[bucket] = (g[bucket] || 0) + 1;
+  if (g[bucket] > 20) console.warn(`HIGH VOLUME: ${event.type} x${g[bucket]} this minute`);
+
   try {
     switch (event.type) {
       // ── User completed checkout ────────────────────────────────────────────
