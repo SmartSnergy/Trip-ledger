@@ -882,7 +882,7 @@ function openStripeLink(base){
   const url = new URL(base);
   url.searchParams.set("client_reference_id", currentUser.id);
   url.searchParams.set("prefilled_email", currentUser.email);
-  window.open(url.toString(), "_blank");
+  window.open(url.toString(), "_blank", "noopener,noreferrer");
 }
 
 async function openManagePortal(){
@@ -2456,6 +2456,8 @@ async function routeAfterAuth(){
   // 4. Listen for auth state changes (token refresh, sign-out)
   sbClient.auth.onAuthStateChange(async (event, session) => {
     if(event === "SIGNED_OUT"){ currentUser=null;currentSub=null;currentTripId=null;showScreen("screen-auth"); }
+    // PASSWORD_RECOVERY: user clicked reset link — show password form, don't silently sign them in.
+    if(event === "PASSWORD_RECOVERY"){ showScreen("screen-auth"); setAuthMode("signin"); document.getElementById("auth-error").textContent="Enter your new password below, then sign in."; return; }
     // TOKEN_REFRESHED fires SIGNED_IN — don't navigate if already inside a trip
     if(event === "SIGNED_IN" && session){ currentUser=session.user; if(!currentTripId) await routeAfterAuth(); }
   });
