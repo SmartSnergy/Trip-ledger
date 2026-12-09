@@ -70,7 +70,7 @@ create or replace function handle_new_user()
 returns trigger language plpgsql security definer as $$
 begin
   insert into public.subscriptions (user_id, status, trial_ends_at)
-  values (new.id, 'trial', now() + interval '2 days');
+  values (new.id, 'trial', now() + interval '3 days');
   return new;
 end;
 $$;
@@ -127,7 +127,7 @@ alter publication supabase_realtime add table trips, members, receipts, line_ite
 -- ── Storage (receipt photos) ──────────────────────────────────────────────────
 
 insert into storage.buckets (id, name, public)
-  values ('receipt-photos', 'receipt-photos', true)
+  values ('receipt-photos', 'receipt-photos', false)
   on conflict do nothing;
 
 create policy "photos_read"  on storage.objects for select

@@ -16,6 +16,16 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
+function planFromSub(sub: Stripe.Subscription): string {
+  return sub.items.data[0].price.recurring?.interval === "month" ? "monthly" : "yearly";
+}
+
+// Throws on DB error so the outer catch returns 500 and Stripe retries the event.
+async function dbWrite(promise: Promise<{ error: unknown }>): Promise<void> {
+  const { error } = await promise;
+  if (error) throw error;
+}
+
 Deno.serve(async (req) => {
   const signature = req.headers.get("stripe-signature");
   if (!signature) return new Response("Missing signature", { status: 400 });
@@ -47,19 +57,16 @@ Deno.serve(async (req) => {
         const subscriptionId = session.subscription as string;
         const customerId = session.customer as string;
         const sub = await stripe.subscriptions.retrieve(subscriptionId);
-        const plan = sub.items.data[0].price.recurring?.interval === "month"
-          ? "monthly"
-          : "yearly";
         const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
 
-        await supabase.from("subscriptions").upsert({
+        await dbWrite(supabase.from("subscriptions").upsert({
           user_id:                userId,
           status:                 "active",
           stripe_customer_id:     customerId,
           stripe_subscription_id: subscriptionId,
-          plan,
+          plan:                   planFromSub(sub),
           current_period_end:     periodEnd,
-        }, { onConflict: "user_id" });
+        }, { onConflict: "user_id" }) as unknown as Promise<{ error: unknown }>);
         break;
       }
 
@@ -73,9 +80,9 @@ Deno.serve(async (req) => {
         const sub = await stripe.subscriptions.retrieve(subId);
         const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
 
-        await supabase.from("subscriptions")
-          .update({ status: "active", current_period_end: periodEnd })
-          .eq("stripe_subscription_id", subId);
+        await dbWrite(supabase.from("subscriptions")
+          .update({ status: "active", plan: planFromSub(sub), current_period_end: periodEnd })
+          .eq("stripe_subscription_id", subId) as unknown as Promise<{ error: unknown }>);
         break;
       }
 
@@ -85,18 +92,18 @@ Deno.serve(async (req) => {
         const subId = invoice.subscription as string;
         if (!subId) break;
 
-        await supabase.from("subscriptions")
+        await dbWrite(supabase.from("subscriptions")
           .update({ status: "expired" })
-          .eq("stripe_subscription_id", subId);
+          .eq("stripe_subscription_id", subId) as unknown as Promise<{ error: unknown }>);
         break;
       }
 
       // ── Subscription cancelled ────────────────────────────────────────────
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
-        await supabase.from("subscriptions")
+        await dbWrite(supabase.from("subscriptions")
           .update({ status: "cancelled" })
-          .eq("stripe_subscription_id", sub.id);
+          .eq("stripe_subscription_id", sub.id) as unknown as Promise<{ error: unknown }>);
         break;
       }
 
@@ -104,17 +111,14 @@ Deno.serve(async (req) => {
       case "customer.subscription.updated": {
         const sub = event.data.object as Stripe.Subscription;
         const periodEnd = new Date(sub.current_period_end * 1000).toISOString();
-        const plan = sub.items.data[0].price.recurring?.interval === "month"
-          ? "monthly"
-          : "yearly";
 
-        await supabase.from("subscriptions")
+        await dbWrite(supabase.from("subscriptions")
           .update({
-            status: sub.status === "active" ? "active" : "expired",
-            plan,
+            status:             sub.status === "active" ? "active" : "expired",
+            plan:               planFromSub(sub),
             current_period_end: periodEnd,
           })
-          .eq("stripe_subscription_id", sub.id);
+          .eq("stripe_subscription_id", sub.id) as unknown as Promise<{ error: unknown }>);
         break;
       }
 

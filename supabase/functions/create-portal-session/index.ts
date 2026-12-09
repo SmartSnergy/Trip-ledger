@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
 
   const session = await stripe.billingPortal.sessions.create({
     customer: sub.stripe_customer_id,
-    return_url: return_url || req.headers.get("origin") || "https://example.com",
+    return_url: return_url || req.headers.get("origin") || "https://smartsnergy.github.io/Trip-ledger",
   });
 
   return new Response(
